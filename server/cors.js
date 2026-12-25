@@ -1,12 +1,7 @@
 import { HttpError, isAllowedOrigin } from './security.js';
 
 const allowedMethods = ['GET', 'POST', 'PATCH', 'DELETE'];
-const allowedHeaders = [
-  'content-type',
-  'x-telegram-init-data',
-  'x-quiz-admin-session',
-  'x-quiz-player-session',
-];
+const allowedHeaders = ['content-type', 'x-quiz-admin-session', 'x-quiz-player-session'];
 
 export function handleCors(request, response) {
   response.setHeader('Vary', 'Origin');
@@ -15,10 +10,7 @@ export function handleCors(request, response) {
     if (!isAllowedOrigin(origin)) throw new HttpError(403, 'Недопустимый источник запроса.');
     response.setHeader('Access-Control-Allow-Origin', origin);
     response.setHeader('Access-Control-Allow-Credentials', 'true');
-    response.setHeader(
-      'Access-Control-Expose-Headers',
-      'X-Quiz-Admin-Session, X-Quiz-Player-Session',
-    );
+    response.setHeader('Access-Control-Expose-Headers', 'X-Quiz-Player-Session');
   }
   if (request.method !== 'OPTIONS') return false;
   if (!origin) throw new HttpError(403, 'Отсутствует Origin запроса.');

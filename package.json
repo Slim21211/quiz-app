@@ -16,17 +16,16 @@
     "test:edge": "QUIZ_EDGE_TEST=true playwright test",
     "supabase:check": "node scripts/deploy-supabase.mjs",
     "supabase:deploy": "node scripts/deploy-supabase.mjs --apply",
-    "webhook:check": "node scripts/configure-webhook.mjs",
-    "webhook:setup": "node scripts/configure-webhook.mjs --apply"
+    "test:db": "node scripts/test-database.mjs"
   },
   "dependencies": {
     "@reduxjs/toolkit": "^2.0.1",
     "@supabase/supabase-js": "^2.39.0",
+    "@vkid/sdk": "^2.6.9",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-redux": "^9.0.4",
-    "react-router-dom": "^7.18.5",
-    "telegraf": "^4.16.3"
+    "react-router-dom": "^7.18.5"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",

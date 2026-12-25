@@ -39,10 +39,10 @@ test('API address supports same-origin development and a separate HTTPS server',
     assert.throws(() => getApiBaseUrl(address));
 });
 
-test('Pages route restoration preserves encoded routes and Telegram launch fragments', () => {
+test('Pages route restoration preserves encoded routes and OAuth callback fragments', () => {
   const route = '/quiz/cinema?team=a%26b';
-  const href = `https://quiz.elvada.ru/?__quiz_route=${encodeURIComponent(route)}#tgWebAppData=test-data&tgWebAppVersion=8.0`;
-  assert.equal(getStaticRouteUrl(href), `${route}#tgWebAppData=test-data&tgWebAppVersion=8.0`);
+  const href = `https://quiz.elvada.ru/?__quiz_route=${encodeURIComponent(route)}#state=test-state&code=test-code`;
+  assert.equal(getStaticRouteUrl(href), `${route}#state=test-state&code=test-code`);
   assert.equal(getStaticRouteUrl('https://quiz.elvada.ru/quiz/cinema'), null);
   for (const target of [
     '//attacker.test',
@@ -57,12 +57,12 @@ test('Pages route restoration preserves encoded routes and Telegram launch fragm
   }
 });
 
-test('real Pages 404 redirect keeps Telegram launch data outside the server query', () => {
+test('real Pages 404 redirect keeps OAuth callback data outside the server query', () => {
   const html = readFileSync('public/404.html', 'utf8');
   const source = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
   assert.ok(source);
   let destination;
-  const location = new URL('https://quiz.elvada.ru/quiz/cinema?team=a%26b#tgWebAppData=test-data');
+  const location = new URL('https://quiz.elvada.ru/quiz/cinema?team=a%26b#state=test-state');
   runInNewContext(source, {
     URL,
     window: {
@@ -80,11 +80,11 @@ test('real Pages 404 redirect keeps Telegram launch data outside the server quer
   const redirected = new URL(destination);
   assert.equal(redirected.pathname, '/');
   assert.equal(redirected.searchParams.get('__quiz_route'), '/quiz/cinema?team=a%26b');
-  assert.equal(redirected.hash, '#tgWebAppData=test-data');
-  assert.equal(redirected.search.includes('tgWebAppData'), false);
+  assert.equal(redirected.hash, '#state=test-state');
+  assert.equal(redirected.search.includes('state='), false);
 });
 
-test('credentialed CORS permits exactly the configured frontend and Telegram header', () => {
+test('credentialed CORS permits exactly the configured frontend and session header', () => {
   const response = responseMock();
   const handled = handleCors(
     {
@@ -92,7 +92,7 @@ test('credentialed CORS permits exactly the configured frontend and Telegram hea
       headers: {
         origin: 'https://quiz.elvada.ru',
         'access-control-request-method': 'POST',
-        'access-control-request-headers': 'content-type,x-telegram-init-data',
+        'access-control-request-headers': 'content-type,x-quiz-player-session',
       },
     },
     response,

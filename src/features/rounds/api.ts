@@ -1,0 +1,55 @@
+import type { QuizRound, RoundState, RoundCommand, MediaAsset, QuestionInput } from './types';
+import { api } from '@/app/api';
+
+export const roundsApi = api.injectEndpoints({
+  endpoints: (builder) => ({
+    rounds: builder.query<QuizRound[], string>({
+      query: (quizId) => `?action=rounds&quizId=${encodeURIComponent(quizId)}`,
+      providesTags: ['Question'],
+    }),
+    saveRound: builder.mutation<void, Omit<QuizRound, 'id'> & { id?: string }>({
+      query: (body) => ({ url: '?action=round', method: body.id ? 'PATCH' : 'POST', body }),
+      invalidatesTags: ['Question', 'Quiz'],
+    }),
+    deleteRound: builder.mutation<void, string>({
+      query: (id) => ({ url: '?action=round', method: 'DELETE', body: { id } }),
+      invalidatesTags: ['Question', 'Quiz'],
+    }),
+    roundTurn: builder.mutation<RoundState, RoundCommand>({
+      query: (body) => ({
+        url: '?action=round-play',
+        method: 'POST',
+        body,
+        keepalive: body.operation === 'exit',
+      }),
+      invalidatesTags: (_result, _error, body) =>
+        body.operation === 'save' || body.operation === 'state'
+          ? []
+          : ['Progress', 'Answer', 'ReviewCount'],
+    }),
+    saveRoundQuestion: builder.mutation<void, QuestionInput & { id?: string }>({
+      query: (body) => ({ url: '?action=question', method: body.id ? 'PATCH' : 'POST', body }),
+      invalidatesTags: ['Question', 'Quiz'],
+    }),
+    uploadMedia: builder.mutation<
+      { id: string; url: string },
+      { quiz_id: string; content_type: string; size_bytes: number }
+    >({ query: (body) => ({ url: '?action=media-upload', method: 'POST', body }) }),
+    confirmMedia: builder.mutation<MediaAsset, string>({
+      query: (id) => ({ url: '?action=media-confirm', method: 'POST', body: { id } }),
+    }),
+    previewMedia: builder.query<MediaAsset, string>({
+      query: (id) => `?action=media-preview&id=${encodeURIComponent(id)}`,
+    }),
+  }),
+});
+export const {
+  useRoundsQuery,
+  useSaveRoundMutation,
+  useDeleteRoundMutation,
+  useRoundTurnMutation,
+  useSaveRoundQuestionMutation,
+  useUploadMediaMutation,
+  useConfirmMediaMutation,
+  usePreviewMediaQuery,
+} = roundsApi;

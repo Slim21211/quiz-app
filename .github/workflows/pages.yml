@@ -24,8 +24,14 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
+      - name: Test database migrations
+        run: |
+          export PATH="$(pg_config --bindir):$PATH"
+          npm run test:db
       - run: npm run build
         env:
+          VITE_VK_APP_ID: ${{ vars.VITE_VK_APP_ID || '54995882' }}
+          VITE_VK_REDIRECT_URL: ${{ vars.VITE_VK_REDIRECT_URL || 'https://quiz.elvada.ru/auth/vk' }}
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'https://ogukefkahldboykxuccm.supabase.co/functions/v1/quiz' }}
       - uses: actions/upload-pages-artifact@v4
         with:

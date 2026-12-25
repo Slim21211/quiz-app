@@ -9,7 +9,7 @@ export interface ApiSessions {
   capture(headers: Headers): void;
 }
 
-function browserStorage(name: 'sessionStorage' | 'localStorage'): SessionStorage | null {
+function browserStorage(name: 'localStorage'): SessionStorage | null {
   try {
     return typeof window === 'undefined' ? null : window[name];
   } catch {
@@ -17,17 +17,11 @@ function browserStorage(name: 'sessionStorage' | 'localStorage'): SessionStorage
   }
 }
 
-export function usesHeaderSessions(endpoint: string): boolean {
-  return endpoint.startsWith('https://') && new URL(endpoint).pathname === '/functions/v1/quiz';
-}
-
 export function createApiSessions(
   endpoint: string,
-  adminStorage: SessionStorage | null = browserStorage('sessionStorage'),
   playerStorage: SessionStorage | null = browserStorage('localStorage'),
 ): ApiSessions {
   const sessions = [
-    { header: 'X-Quiz-Admin-Session', storage: adminStorage, key: `${endpoint}:admin`, value: '' },
     {
       header: 'X-Quiz-Player-Session',
       storage: playerStorage,

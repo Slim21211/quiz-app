@@ -82,9 +82,7 @@ export function CheckResults() {
                       key={item.id}
                       onClick={() => setParticipantId(item.id)}
                     >
-                      <strong>
-                        {item.participant_number || item.telegram_first_name || 'Участник'}
-                      </strong>
+                      <strong>{item.participant_number || 'Участник'}</strong>
                       <span className={styles.badge}>
                         {item.answers.filter((answer) => answer.is_correct !== null).length} /{' '}
                         {item.answers.length} проверено
@@ -102,11 +100,7 @@ export function CheckResults() {
                   <button className={styles.textButton} onClick={() => setParticipantId('')}>
                     К списку участников
                   </button>
-                  <h2>
-                    {participant.participant_number ||
-                      participant.telegram_first_name ||
-                      'Участник'}
-                  </h2>
+                  <h2>{participant.participant_number || 'Участник'}</h2>
                 </div>
                 <label className={styles.checkbox}>
                   <input
@@ -161,6 +155,10 @@ export function CheckResults() {
                           <dd>{answer.question.correct_answer}</dd>
                         </div>
                       </dl>
+                      <p className={styles.muted}>
+                        Ставка: {answer.stake} · Баллы:{' '}
+                        {answer.points_awarded ?? 'ожидают проверки'}
+                      </p>
                       {hint && <p className={styles.hint}>{hint}</p>}
                       <div className={styles.actions}>
                         <button

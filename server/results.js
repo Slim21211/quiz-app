@@ -1,7 +1,11 @@
 export function summarizeAnswers(answers, totalCount) {
   const answeredCount = answers.length;
   const pendingCount = answers.filter((answer) => answer.is_correct === null).length;
+  const points = answers.some((answer) => 'points_awarded' in answer)
+    ? { score: answers.reduce((total, answer) => total + (answer.points_awarded ?? 0), 0) }
+    : {};
   return {
+    ...points,
     correct_count: answers.filter((answer) => answer.is_correct === true).length,
     answered_count: answeredCount,
     pending_count: pendingCount,
@@ -33,16 +37,8 @@ export function groupResults(participants, totalCount) {
       ranked.push({ ...identity, ...summary });
     }
   }
-  ranked.sort((left, right) => right.correct_count - left.correct_count);
-  return { ranked, pending, playing };
-}
-
-export function findUnansweredShownQuestion(shownQuestions, answers) {
-  const answeredIds = new Set(answers.map((answer) => answer.question_id));
-  return (
-    [...shownQuestions]
-      .filter((shown) => shown.question_id && !answeredIds.has(shown.question_id))
-      .sort((left, right) => left.question.order_number - right.question.order_number)[0]
-      ?.question_id || null
+  ranked.sort(
+    (left, right) => (right.score ?? right.correct_count) - (left.score ?? left.correct_count),
   );
+  return { ranked, pending, playing };
 }

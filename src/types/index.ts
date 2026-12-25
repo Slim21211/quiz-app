@@ -1,3 +1,9 @@
+export interface MediaAsset {
+  id: string;
+  url: string;
+  content_type: string;
+}
+
 export interface Quiz {
   id: string;
   name: string;
@@ -13,23 +19,38 @@ export interface Question {
   question_text: string;
   correct_answer: string;
   order_number: number;
+  round_id: string;
+  answer_format: 'text' | 'letter' | 'parts' | 'matching';
+  options: string[];
+  field_labels: string[];
+  accepted_answers: string[];
+  auto_check: boolean;
+  points: number;
+  is_bonus: boolean;
+  media_id: string | null;
+  explanation: string;
 }
 
 export interface ReviewedAnswer {
   id: string;
   answer_text: string;
   is_correct: boolean | null;
-  question: Question;
+  points_awarded: number | null;
+  stake: number;
+  question: Pick<
+    Question,
+    'id' | 'quiz_id' | 'question_text' | 'correct_answer' | 'explanation' | 'order_number'
+  >;
 }
 
 export interface ParticipantWithAnswers {
   id: string;
-  telegram_first_name: string | null;
   participant_number: string | null;
   answers: ReviewedAnswer[];
 }
 
 export interface ParticipantResult {
+  score?: number;
   id: string;
   name: string;
   correct_count: number;
@@ -45,8 +66,8 @@ export interface QuizResults {
 }
 
 export interface QuizProgress {
+  score?: number;
   quiz_id: string;
-  resume_question_id?: string | null;
   correct_count: number | null;
   answered_count: number;
   pending_count: number;
@@ -54,36 +75,28 @@ export interface QuizProgress {
   completed: boolean;
 }
 
-export interface PlayState {
-  question: { id: string; question_text: string; order_number: number } | null;
-  deadline: string | null;
-  total: number;
-  answered: number;
-  completed: boolean;
-  server_time: string;
-}
-
 export interface PersonalAnswer {
+  points_awarded?: number;
   id: string;
   answer_text: string;
   is_correct: boolean;
-  question: Pick<Question, 'id' | 'question_text' | 'correct_answer' | 'order_number'>;
+  question: Pick<
+    Question,
+    'id' | 'question_text' | 'correct_answer' | 'order_number' | 'explanation'
+  > & { options?: string[]; media?: MediaAsset };
 }
 
 export type PersonalReview =
   | { status: 'not_started' | 'in_progress' | 'pending' }
-  | { status: 'ready'; correct_count: number; total_count: number; answers: PersonalAnswer[] };
+  | {
+      status: 'ready';
+      score?: number;
+      correct_count: number;
+      total_count: number;
+      answers: PersonalAnswer[];
+    };
 
-export interface TelegramWebApp {
-  initData: string;
-  onEvent?: (event: 'deactivated', callback: () => void) => void;
-  offEvent?: (event: 'deactivated', callback: () => void) => void;
-  ready: () => void;
-  expand: () => void;
-}
-
-declare global {
-  interface Window {
-    Telegram?: { WebApp: TelegramWebApp };
-  }
+export interface UserSession {
+  admin: boolean;
+  user: { id: string; vk_id: number; display_name: string; is_admin: boolean } | null;
 }

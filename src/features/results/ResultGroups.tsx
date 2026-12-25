@@ -21,8 +21,10 @@ export function ResultGroups({ results }: { results: QuizResults }) {
             <ol className={styles.leaderboard} aria-label="Итоговые результаты">
               {results.ranked.map((result) => {
                 const rank =
-                  results.ranked.findIndex((item) => item.correct_count === result.correct_count) +
-                  1;
+                  results.ranked.findIndex(
+                    (item) =>
+                      (item.score ?? item.correct_count) === (result.score ?? result.correct_count),
+                  ) + 1;
                 return (
                   <li className={styles.resultRow} key={result.id}>
                     <span
@@ -33,10 +35,7 @@ export function ResultGroups({ results }: { results: QuizResults }) {
                     </span>
                     <h3>{result.name}</h3>
                     <div className={styles.resultScore}>
-                      <strong>
-                        {result.correct_count}
-                        <span> / {result.total_count}</span>
-                      </strong>
+                      <strong>{result.score ?? result.correct_count}</strong>
                       <small>баллы</small>
                     </div>
                   </li>

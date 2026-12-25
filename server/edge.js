@@ -1,6 +1,7 @@
 import quizHandler from '../api/quiz.js';
 import { handleCors } from './cors.js';
 import { HttpError } from './security.js';
+import { MAX_JSON_BYTES } from './limits.js';
 
 async function readBody(request) {
   if (!request.body) return undefined;
@@ -13,7 +14,7 @@ async function readBody(request) {
       const chunk = await reader.read();
       if (chunk.done) break;
       length += chunk.value.byteLength;
-      if (length > 20000) {
+      if (length > MAX_JSON_BYTES) {
         await reader.cancel();
         throw new HttpError(413, 'Слишком большой запрос.');
       }

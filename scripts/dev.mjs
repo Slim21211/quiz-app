@@ -1,19 +1,16 @@
 import { createServer, loadEnv } from 'vite';
 import quizHandler from '../api/quiz.js';
-import botHandler from '../api/bot.js';
+import { MAX_JSON_BYTES } from '../server/limits.js';
 
 const environment = loadEnv('development', process.cwd(), '');
 for (const name of [
   'SUPABASE_URL',
   'SUPABASE_SERVICE_ROLE_KEY',
   'SESSION_SECRET',
-  'ADMIN_PASSWORD',
-  'ALLOW_GUEST_PLAY',
-  'BOT_TOKEN',
+  'VK_APP_ID',
+  'VK_ADMIN_IDS',
   'WEB_APP_URL',
-  'API_BASE_URL',
   'ADDITIONAL_WEB_APP_ORIGINS',
-  'TELEGRAM_WEBHOOK_SECRET',
 ]) {
   if (!process.env[name] && environment[name]) process.env[name] = environment[name];
 }
@@ -26,19 +23,14 @@ const server = await createServer({
       configureServer(viteServer) {
         viteServer.middlewares.use(async (request, response, next) => {
           const url = new URL(request.url || '/', 'http://localhost');
-          const handler =
-            url.pathname === '/api/quiz'
-              ? quizHandler
-              : url.pathname === '/api/bot'
-                ? botHandler
-                : null;
+          const handler = url.pathname === '/api/quiz' ? quizHandler : null;
           if (!handler) return next();
           let length = 0;
           const chunks = [];
           try {
             for await (const chunk of request) {
               length += chunk.length;
-              if (length > 20000) {
+              if (length > MAX_JSON_BYTES) {
                 response.statusCode = 413;
                 response.end();
                 return;

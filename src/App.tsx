@@ -16,14 +16,21 @@ import { AdminGate } from './components/AdminGate';
 import { Feedback, errorMessage } from './components/Feedback';
 import { CreateQuestions } from './features/admin/CreateQuestions';
 import { CheckResults } from './features/admin/CheckResults';
-import { QuizPlay } from './features/quiz/QuizPlay';
+import { RoundPlay } from './features/rounds/RoundPlay';
+import { lazy, Suspense } from 'react';
 import { Results } from './features/results/Results';
 import { QuizSelect } from './features/quiz/QuizSelect';
-import { useTelegram } from './hooks/useTelegram';
+import { finishRoundBeforeLogout } from './features/rounds/roundExit';
 import styles from './App.module.scss';
 
+const Login = lazy(() =>
+  import('./features/auth/Login').then((module) => ({ default: module.Login })),
+);
+const VkCallback = lazy(() =>
+  import('./features/auth/Login').then((module) => ({ default: module.VkCallback })),
+);
+
 function Layout() {
-  useTelegram();
   const { pathname } = useLocation();
   const showingQuizResults = /^\/quiz\/[^/]+\/results\/?$/.test(pathname);
   const { data } = useGetSessionQuery();
@@ -88,24 +95,33 @@ function Layout() {
               )}
             </NavLink>
           </nav>
-          {data?.admin && (
+          {data?.user && (
             <button
               className={styles.textButton}
               disabled={isLoading}
               onClick={() => {
-                void logout()
-                  .unwrap()
-                  .catch(() => {});
+                void finishRoundBeforeLogout().then(() =>
+                  logout()
+                    .unwrap()
+                    .catch(() => {}),
+                );
               }}
             >
               Выйти
             </button>
           )}
+          {!data?.user && (
+            <Link className={styles.textButton} to="/login">
+              Войти
+            </Link>
+          )}
         </div>
       </header>
       <main className={styles.main}>
         {error && <Feedback error message={errorMessage(error)} />}
-        <Outlet />
+        <Suspense fallback={<Feedback message="Загружаем страницу…" />}>
+          <Outlet />
+        </Suspense>
       </main>
       <footer className={styles.footer}>
         <span>Quizroom</span>
@@ -145,9 +161,11 @@ function App() {
         <Routes>
           <Route element={<Layout />}>
             <Route index element={<QuizSelect />} />
+            <Route path="login" element={<Login />} />
+            <Route path="auth/vk" element={<VkCallback />} />
             <Route path="select" element={<Navigate to="/" replace />} />
             <Route path="quiz/main" element={<Navigate to="/quiz/new-year" replace />} />
-            <Route path="quiz/:slug" element={<QuizPlay />} />
+            <Route path="quiz/:slug" element={<RoundPlay />} />
             <Route path="quiz/:slug/results" element={<Results />} />
             <Route path="results" element={<Results />} />
             <Route path="admin" element={<AdminLayout />}>

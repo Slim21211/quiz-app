@@ -1,5 +1,6 @@
 import { useGetMyProgressQuery, useGetMyReviewQuery } from '@/app/api';
 import { Feedback, errorMessage } from '@/components/Feedback';
+import { Media } from '@/features/rounds/Media';
 import styles from '@/App.module.scss';
 
 export function PersonalResults({ quizId }: { quizId: string }) {
@@ -36,7 +37,8 @@ export function PersonalResults({ quizId }: { quizId: string }) {
         <>
           <p>
             <strong>
-              {result.correct_count} / {result.total_count}
+              {result.score ?? result.correct_count} баллов · верных ответов: {result.correct_count}{' '}
+              / {result.total_count}
             </strong>
             {' · '}Этот разбор виден только вам.
           </p>
@@ -55,6 +57,16 @@ export function PersonalResults({ quizId }: { quizId: string }) {
                   <h3>
                     {answer.question.order_number}. {answer.question.question_text}
                   </h3>
+                  {answer.question.media && <Media asset={answer.question.media} />}
+                  {!!answer.question.options?.length && (
+                    <ol>
+                      {answer.question.options.map((option, index) => (
+                        <li key={index}>
+                          {'АБВГДЕЖЗИКЛ'[index]}. {option}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
                   <dl className={styles.answerPair}>
                     <div>
                       <dt>Ваш ответ</dt>
@@ -65,6 +77,8 @@ export function PersonalResults({ quizId }: { quizId: string }) {
                       <dd>{answer.question.correct_answer}</dd>
                     </div>
                   </dl>
+                  {answer.question.explanation && <p>{answer.question.explanation}</p>}
+                  {answer.points_awarded !== undefined && <p>Баллы: {answer.points_awarded}</p>}
                 </article>
               ))}
             </div>

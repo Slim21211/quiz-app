@@ -1,0 +1,125 @@
+.game {
+  display: grid;
+  gap: 24px;
+}
+.roundHeading,
+.navigation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.roundHeading h1 {
+  margin: 8px 0 0;
+}
+.question {
+  min-height: 300px;
+  padding: 24px 0;
+  border-block: 1px solid var(--line);
+}
+.question h2 {
+  font-size: clamp(22px, 3vw, 32px);
+  line-height: 1.4;
+}
+.options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  list-style: none;
+  padding: 0;
+}
+.media {
+  display: block;
+  width: 100%;
+  max-height: 420px;
+  object-fit: contain;
+  margin: 24px 0;
+}
+.sheet {
+  border-top: 1px solid var(--line);
+  padding-top: 24px;
+}
+.sheetBody {
+  display: grid;
+  gap: 16px;
+}
+.answerRow {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  gap: 16px;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+  align-items: end;
+}
+.answerRow > strong {
+  align-self: center;
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: 16px;
+  min-width: 0;
+}
+.sheetToggle {
+  display: none;
+}
+.enterButton {
+  display: none;
+}
+.editor {
+  display: grid;
+  gap: 24px;
+}
+.editorGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 24px;
+  align-items: start;
+}
+.roundList {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+.roundList button {
+  width: 100%;
+  text-align: left;
+}
+@media (max-width: 700px) {
+  .options,
+  .editorGrid {
+    grid-template-columns: 1fr;
+  }
+  .question {
+    min-height: 260px;
+  }
+  .sheet {
+    position: sticky;
+    bottom: 0;
+    padding: 16px 0;
+    background: var(--bg);
+    z-index: 3;
+  }
+  .sheetToggle {
+    display: block;
+    width: 100%;
+  }
+  .sheetBody {
+    display: none;
+    max-height: 55dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 16px 0;
+  }
+  .sheet[data-open='true'] .sheetBody {
+    display: grid;
+  }
+  .answerRow {
+    grid-template-columns: 24px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .answerRow > label {
+    grid-column: 2;
+  }
+}

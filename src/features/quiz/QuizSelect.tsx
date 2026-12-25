@@ -6,7 +6,7 @@ import styles from '@/App.module.scss';
 
 const steps = [
   { title: 'Выберите тему', description: 'Найдите квиз, который вам интересен.' },
-  { title: 'Ответьте на вопросы', description: 'На каждый ответ — 60 секунд.' },
+  { title: 'Ответьте на вопросы', description: 'Общий бланк и время на каждый раунд.' },
   { title: 'Узнайте результат', description: 'Баллы появятся после проверки.' },
 ];
 

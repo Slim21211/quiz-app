@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { groupResults, findUnansweredShownQuestion } from '../server/results.js';
+import { groupResults } from '../server/results.js';
 
 function participant(identity, verdicts) {
   return {
@@ -44,13 +44,42 @@ test('unstarted and empty quizzes never produce final results', () => {
   assert.deepEqual(groupResults([], 3), { ranked: [], pending: [], playing: [] });
 });
 
-test('resume skips only the earliest unanswered shown question', () => {
-  const shown = [
-    { question_id: 'third', question: { order_number: 3 } },
-    { question_id: 'first', question: { order_number: 1 } },
-    { question_id: 'second', question: { order_number: 2 } },
-  ];
-  assert.equal(findUnansweredShownQuestion(shown, [{ question_id: 'first' }]), 'second');
-  assert.equal(findUnansweredShownQuestion(shown, shown), null);
-  assert.equal(findUnansweredShownQuestion([], []), null);
+test('ranking uses awarded points including stakes and penalties', () => {
+  const results = groupResults(
+    [
+      {
+        id: 'more-correct',
+        participant_number: 'First',
+        answers: [
+          { is_correct: true, points_awarded: 1 },
+          { is_correct: true, points_awarded: 1 },
+        ],
+      },
+      {
+        id: 'higher-points',
+        participant_number: 'Second',
+        answers: [
+          { is_correct: true, points_awarded: 4 },
+          { is_correct: false, points_awarded: -1 },
+        ],
+      },
+      {
+        id: 'penalty',
+        participant_number: 'Third',
+        answers: [
+          { is_correct: false, points_awarded: -2 },
+          { is_correct: false, points_awarded: -1 },
+        ],
+      },
+    ],
+    2,
+  );
+  assert.deepEqual(
+    results.ranked.map((result) => [result.id, result.score]),
+    [
+      ['higher-points', 3],
+      ['more-correct', 2],
+      ['penalty', -3],
+    ],
+  );
 });

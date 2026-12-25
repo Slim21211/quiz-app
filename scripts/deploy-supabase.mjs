@@ -1,21 +1,46 @@
 import { spawn } from 'node:child_process';
+import { isAbsolute } from 'node:path';
 import { loadEnv } from 'vite';
 
 const environment = { ...loadEnv('development', process.cwd(), ''), ...process.env };
 const apply = process.argv.includes('--apply');
+let cliPath = environment.SUPABASE_CLI_BINARY;
+
+async function resolveCli() {
+  if (cliPath) return cliPath;
+  cliPath = await new Promise((resolve, reject) => {
+    // Resolve the Go binary first: npm may consume --env-file before the CLI sees it.
+    const child = spawn(
+      'npx',
+      ['--yes', '--package=supabase@2.54.11', '-c', 'command -v supabase'],
+      {
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    let output = '';
+    child.stdout.on('data', (chunk) => {
+      output += chunk.toString();
+    });
+    child.stderr.resume();
+    child.on('error', () => reject(new Error('Could not resolve Supabase CLI.')));
+    child.on('close', (code) => {
+      const executable = output.trim();
+      if (code === 0 && isAbsolute(executable) && !/[\r\n]/.test(executable)) resolve(executable);
+      else reject(new Error('Could not resolve Supabase CLI. Set SUPABASE_CLI_BINARY explicitly.'));
+    });
+  });
+  return cliPath;
+}
 
 async function runCli(argumentsValue, input) {
+  const cli = await resolveCli();
   await new Promise((resolve, reject) => {
     // A shell pipe stays readable as /dev/stdin on macOS; Node pipe stdio uses a socket.
-    const cli = environment.SUPABASE_CLI_BINARY || 'npx';
-    const cliArguments = environment.SUPABASE_CLI_BINARY
-      ? argumentsValue
-      : ['--yes', 'supabase@2.54.11', ...argumentsValue];
     const command = input === undefined ? cli : '/bin/sh';
     const commandArguments =
       input === undefined
-        ? cliArguments
-        : ['-c', 'cat | "$@"', 'supabase-stdin', cli, ...cliArguments];
+        ? argumentsValue
+        : ['-c', 'cat | "$@"', 'supabase-stdin', cli, ...argumentsValue];
     const child = spawn(command, commandArguments, {
       stdio: ['pipe', 'pipe', 'pipe'],
     });
@@ -38,7 +63,7 @@ try {
   if (projectUrl.protocol !== 'https:' || !projectRef) {
     throw new Error('SUPABASE_URL must identify a hosted Supabase project.');
   }
-  const required = { SESSION_SECRET: 32, ADMIN_PASSWORD: 16, BOT_TOKEN: 20 };
+  const required = { SESSION_SECRET: 32, VK_APP_ID: 1, VK_ADMIN_IDS: 1 };
   const settings = { WEB_APP_URL: 'https://quiz.elvada.ru' };
   for (const [name, minimum] of Object.entries(required)) {
     if (!environment[name] || environment[name].length < minimum) {
@@ -50,6 +75,10 @@ try {
   console.log(`Function: quiz`);
   console.log(`Secrets: ${Object.keys(settings).join(', ')}`);
   if (!apply) {
+    if (process.argv.includes('--check-cli')) {
+      await runCli(['--version']);
+      console.log('Supabase CLI executable check complete.');
+    }
     console.log('Configuration check complete. No remote changes were made.');
   } else {
     const source = Object.entries(settings)
