@@ -4,6 +4,16 @@ import { useRoundTurnMutation } from './api';
 import { errorMessage } from '@/components/Feedback';
 import { registerRoundExit } from './roundExit';
 
+function canRetry(error: unknown): boolean {
+  if (!error || typeof error !== 'object' || !('status' in error)) return false;
+  return (
+    error.status === 'FETCH_ERROR' ||
+    error.status === 'TIMEOUT_ERROR' ||
+    (typeof error.status === 'number' &&
+      (error.status >= 500 || error.status === 408 || error.status === 429))
+  );
+}
+
 export function useRoundSession(quizId: string) {
   const [visitId] = useState(() => crypto.randomUUID());
   const [state, setState] = useState<RoundState | null>(null);
@@ -11,6 +21,14 @@ export function useRoundSession(quizId: string) {
   const [error, setError] = useState('');
   const [locked, setLocked] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<
+    'idle' | 'pending' | 'saving' | 'saved' | 'retrying' | 'error'
+  >('idle');
+  const [saveError, setSaveError] = useState('');
+  const savedRevision = useRef(0);
+  const saveInFlight = useRef(false);
+  const saveFailures = useRef(0);
+  const retryTimer = useRef<number | null>(null);
   const [turn] = useRoundTurnMutation();
   const snapshot = useRef({ state, draft, revision: 0, locked: false });
   const entered = useRef(false);
@@ -20,16 +38,36 @@ export function useRoundSession(quizId: string) {
   const interrupted = useRef(false);
   const requests = useRef({ sent: 0, applied: 0, pending: 0 });
   const command = useCallback(
-    async (operation: RoundCommand['operation']): Promise<void> => {
+    async function executeCommand(operation: RoundCommand['operation']): Promise<void> {
       const current = snapshot.current;
-      if (operation === 'save' && (!current.state?.attempt || current.locked)) return;
+      if (
+        operation === 'save' &&
+        (!active.current ||
+          !current.state?.attempt ||
+          current.locked ||
+          saveInFlight.current ||
+          current.revision <= savedRevision.current)
+      )
+        return;
+      if (retryTimer.current !== null) {
+        window.clearTimeout(retryTimer.current);
+        retryTimer.current = null;
+      }
+      const sentRevision = current.revision;
+      const sentAttemptId = current.state?.attempt?.id;
+      let saveAgain = false;
+      if (operation === 'save') {
+        saveInFlight.current = true;
+        setSaveStatus('saving');
+        setSaveError('');
+      }
       if (operation === 'start') {
         starting.current = true;
         interrupted.current = false;
       }
       const requestNumber = ++requests.current.sent;
       requests.current.pending += 1;
-      setError('');
+      if (operation !== 'save') setError('');
       setSaving(true);
       try {
         let next = await turn({
@@ -65,21 +103,67 @@ export function useRoundSession(quizId: string) {
           next.attempt &&
           snapshot.current.state?.attempt?.id === next.attempt.id
         )
-          next.questions = snapshot.current.state.questions;
+          next = { ...next, questions: snapshot.current.state.questions };
+        setError('');
         snapshot.current.state = next;
         setState(next);
         if (operation === 'enter' || operation === 'start') {
           snapshot.current.draft = next.attempt?.draft || {};
           snapshot.current.revision = next.attempt?.revision || 0;
           setDraft(snapshot.current.draft);
+          savedRevision.current = next.attempt?.revision || 0;
+          setSaveStatus('idle');
+          setSaveError('');
+          saveFailures.current = 0;
+        }
+        if (operation === 'save' && next.attempt && next.attempt.id === sentAttemptId) {
+          savedRevision.current = Math.max(
+            savedRevision.current,
+            next.attempt.revision,
+            sentRevision,
+          );
+          saveFailures.current = 0;
+          saveAgain = snapshot.current.revision > savedRevision.current;
+          setSaveStatus(saveAgain ? 'pending' : 'saved');
+          setSaveError('');
         }
         if (!next.attempt) {
           snapshot.current.locked = false;
           setLocked(false);
         }
       } catch (requestError) {
-        if (requestNumber >= requests.current.applied) setError(errorMessage(requestError));
+        if (requestNumber >= requests.current.applied) {
+          if (
+            operation === 'save' &&
+            active.current &&
+            !snapshot.current.locked &&
+            snapshot.current.state?.attempt?.id === sentAttemptId
+          ) {
+            if (canRetry(requestError)) {
+              setSaveStatus('retrying');
+              saveFailures.current += 1;
+              retryTimer.current = window.setTimeout(
+                () => {
+                  retryTimer.current = null;
+                  void executeCommand('save');
+                },
+                Math.min(8000, 1000 * 2 ** (saveFailures.current - 1)),
+              );
+            } else {
+              setSaveStatus('error');
+              setSaveError(errorMessage(requestError));
+            }
+          } else if (operation !== 'save') setError(errorMessage(requestError));
+        }
       } finally {
+        if (operation === 'save') {
+          saveInFlight.current = false;
+          if (saveAgain && active.current && !snapshot.current.locked)
+            retryTimer.current = window.setTimeout(() => {
+              retryTimer.current = null;
+              void executeCommand('save');
+            }, 500);
+        }
         if (operation === 'start') starting.current = false;
         requests.current.pending -= 1;
         setSaving(requests.current.pending > 0);
@@ -98,9 +182,15 @@ export function useRoundSession(quizId: string) {
     snapshot.current.draft = { ...snapshot.current.draft, [questionId]: { text, stake } };
     snapshot.current.revision += 1;
     setDraft(snapshot.current.draft);
+    setSaveStatus('pending');
   }
   useEffect(() => {
-    if (!state?.attempt || snapshot.current.locked) return;
+    if (
+      !state?.attempt ||
+      snapshot.current.locked ||
+      snapshot.current.revision <= savedRevision.current
+    )
+      return;
     const timeout = window.setTimeout(() => {
       queue.current = queue.current.then(() => command('save'));
     }, 500);
@@ -127,11 +217,20 @@ export function useRoundSession(quizId: string) {
     const pageHide = () => {
       void exit();
     };
+    const online = () => {
+      void command('save');
+    };
+    window.addEventListener('online', online);
     window.addEventListener('pagehide', pageHide);
     return () => {
       active.current = false;
       document.removeEventListener('visibilitychange', visibility);
       window.removeEventListener('pagehide', pageHide);
+      window.removeEventListener('online', online);
+      if (retryTimer.current !== null) {
+        window.clearTimeout(retryTimer.current);
+        retryTimer.current = null;
+      }
       unregister();
       queueMicrotask(() => {
         if (!active.current) void exit();
@@ -143,5 +242,16 @@ export function useRoundSession(quizId: string) {
     setLocked(true);
     await command('submit');
   }
-  return { state, draft, error, locked, saving, command, updateAnswer, finish };
+  return {
+    state,
+    draft,
+    error,
+    locked,
+    saving,
+    saveStatus,
+    saveError,
+    command,
+    updateAnswer,
+    finish,
+  };
 }

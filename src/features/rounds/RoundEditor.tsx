@@ -5,6 +5,7 @@ import { useGetQuestionsQuery, useDeleteQuestionMutation } from '@/app/api';
 import { useRoundsQuery, useSaveRoundMutation, useDeleteRoundMutation } from './api';
 import { Feedback, errorMessage } from '@/components/Feedback';
 import { QuestionEditor } from './QuestionEditor';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import common from '@/App.module.scss';
 import styles from './Rounds.module.scss';
 
@@ -118,6 +119,10 @@ export function RoundEditor({ quizId }: { quizId: string }) {
   const [editing, setEditing] = useState<string | null>(null);
   const [addingRound, setAddingRound] = useState(false);
   const [error, setError] = useState('');
+  const [confirmation, setConfirmation] = useState<{
+    kind: 'round' | 'question';
+    id: string;
+  } | null>(null);
   const [deleteQuestion] = useDeleteQuestionMutation();
   const [deleteRound] = useDeleteRoundMutation();
   const selected = rounds.data?.find((round) => round.id === selectedId) || rounds.data?.[0];
@@ -135,6 +140,24 @@ export function RoundEditor({ quizId }: { quizId: string }) {
     );
   return (
     <div className={styles.editor}>
+      <ConfirmDialog
+        open={confirmation !== null}
+        title={confirmation?.kind === 'round' ? 'Удалить раунд?' : 'Удалить вопрос?'}
+        message="Это действие нельзя отменить."
+        confirmLabel="Удалить"
+        onCancel={() => setConfirmation(null)}
+        onConfirm={() => {
+          if (!confirmation) return;
+          const target = confirmation;
+          setConfirmation(null);
+          setError('');
+          const request =
+            target.kind === 'round' ? deleteRound(target.id) : deleteQuestion(target.id);
+          void request
+            .unwrap()
+            .catch((requestError: unknown) => setError(errorMessage(requestError)));
+        }}
+      />
       {error && <Feedback error message={error} />}
       <div className={styles.editorGrid}>
         <aside className={common.panel}>
@@ -181,10 +204,7 @@ export function RoundEditor({ quizId }: { quizId: string }) {
                   <button
                     className={common.dangerText}
                     onClick={() => {
-                      if (window.confirm('Удалить пустой раунд?'))
-                        void deleteRound(selected.id)
-                          .unwrap()
-                          .catch((requestError: unknown) => setError(errorMessage(requestError)));
+                      setConfirmation({ kind: 'round', id: selected.id });
                     }}
                   >
                     Удалить пустой раунд
@@ -227,12 +247,7 @@ export function RoundEditor({ quizId }: { quizId: string }) {
                             <button
                               className={common.dangerText}
                               onClick={() => {
-                                if (window.confirm('Удалить вопрос без восстановления?'))
-                                  void deleteQuestion(question.id)
-                                    .unwrap()
-                                    .catch((requestError: unknown) =>
-                                      setError(errorMessage(requestError)),
-                                    );
+                                setConfirmation({ kind: 'question', id: question.id });
                               }}
                             >
                               Удалить

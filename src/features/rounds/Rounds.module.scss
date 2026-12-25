@@ -36,33 +36,90 @@
   margin: 24px 0;
 }
 .sheet {
-  border-top: 1px solid var(--line);
-  padding-top: 24px;
-}
-.sheetBody {
   display: grid;
-  gap: 16px;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+  min-width: 0;
+}
+.sheetHeading {
+  min-width: 0;
+}
+.sheetHeading h2 {
+  font-size: 20px;
+}
+.saveStatus {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-height: 24px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.saveStatus[data-error='true'] {
+  color: var(--danger);
+}
+.saveStatus button {
+  padding: 0;
+  font-size: inherit;
+}
+.sheetContent {
+  min-height: 0;
+}
+.sheetForm {
+  display: grid;
+  align-content: start;
+}
+.stakeRules {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+  margin-bottom: 8px;
 }
 .answerRow {
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) auto;
-  gap: 16px;
-  padding: 16px 0;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 8px 0;
   border-top: 1px solid var(--line);
-  align-items: end;
-}
-.answerRow > strong {
-  align-self: center;
+  align-items: center;
 }
 .fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
-  gap: 16px;
+  gap: 12px;
   min-width: 0;
+  align-content: start;
 }
-.sheetToggle {
-  display: none;
+.answerField,
+.stakeField {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  font-size: 13px;
 }
+.answerField input,
+.stakeField select {
+  padding: 10px 12px;
+  min-height: 44px;
+}
+.singleField > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.sheetFooter {
+  padding-top: 8px;
+}
+.mobileDock,
+.sheetBackdrop,
 .enterButton {
   display: none;
 }
@@ -87,39 +144,110 @@
   text-align: left;
 }
 @media (max-width: 700px) {
+  .game {
+    gap: 16px;
+    padding-bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+  .roundHeading h1 {
+    font-size: 24px;
+  }
   .options,
   .editorGrid {
     grid-template-columns: 1fr;
   }
+  .navigation {
+    display: none;
+  }
   .question {
-    min-height: 260px;
+    min-height: 0;
+    padding: 16px 0;
+  }
+  .question h2 {
+    margin: 12px 0;
+  }
+  .mobileDock {
+    position: fixed;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: 43;
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr) minmax(0, 1.35fr) 40px;
+    gap: 6px;
+    align-items: stretch;
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+    background: var(--bg);
+  }
+  .mobileDock button {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 2px;
+    min-height: 44px;
+    min-width: 0;
+    padding: 4px 8px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.2;
+  }
+  .mobileDock button[aria-pressed='true'] {
+    color: var(--accent);
+    background: var(--surface-hover);
+  }
+  .mobileDock small {
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+  }
+  .sheetBackdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    border: 0;
+    background: rgb(0 0 0 / 40%);
   }
   .sheet {
-    position: sticky;
-    bottom: 0;
-    padding: 16px 0;
-    background: var(--bg);
-    z-index: 3;
-  }
-  .sheetToggle {
-    display: block;
-    width: 100%;
-  }
-  .sheetBody {
     display: none;
-    max-height: 55dvh;
+    position: fixed;
+    inset-inline: 0;
+    bottom: calc(60px + env(safe-area-inset-bottom));
+    z-index: 42;
+    max-height: min(65dvh, 520px);
+    padding: 16px 16px 12px;
+    gap: 8px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-bottom: 0;
+    border-radius: 12px 12px 0 0;
+  }
+  .sheet[data-open='true'] {
+    display: grid;
+  }
+  .sheetHeading h2 {
+    font-size: 18px;
+  }
+  .sheetContent {
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 16px 0;
   }
-  .sheet[data-open='true'] .sheetBody {
-    display: grid;
+  .sheetFooter {
+    border-top: 1px solid var(--line);
+  }
+  .sheetFooter button {
+    width: 100%;
+    padding: 10px 12px;
+    font-size: 14px;
   }
   .answerRow {
     grid-template-columns: 24px minmax(0, 1fr);
     gap: 8px;
   }
-  .answerRow > label {
+  .stakeField {
     grid-column: 2;
   }
 }

@@ -1,9 +1,9 @@
 import type { FormEvent } from 'react';
 import { useState } from 'react';
-import { useGetQuizzesQuery, useCreateQuizMutation, useUpdateQuizMutation } from '@/app/api';
+import { useGetQuizzesQuery, useCreateQuizMutation } from '@/app/api';
 import { QuizPicker } from '@/components/QuizPicker';
 import { Feedback, errorMessage } from '@/components/Feedback';
-import { RoundEditor } from '@/features/rounds/RoundEditor';
+import { QuizManagement } from './QuizManagement';
 import styles from '@/App.module.scss';
 
 export function CreateQuestions() {
@@ -13,7 +13,6 @@ export function CreateQuestions() {
   const [slug, setSlug] = useState('');
   const [error, setError] = useState('');
   const [create, creating] = useCreateQuizMutation();
-  const [update, updating] = useUpdateQuizMutation();
   const selected = quizzes.data?.find((quiz) => quiz.id === selectedId) || quizzes.data?.[0];
   async function createQuiz(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -74,26 +73,9 @@ export function CreateQuestions() {
                 selected={selected.id}
                 onChange={setSelectedId}
               />
-              <button
-                className={styles.secondary}
-                disabled={updating.isLoading}
-                onClick={() => {
-                  setError('');
-                  void update({ id: selected.id, is_active: !selected.is_active })
-                    .unwrap()
-                    .catch((requestError: unknown) => setError(errorMessage(requestError)));
-                }}
-              >
-                {selected.is_active ? 'Скрыть' : 'Опубликовать'}
-              </button>
             </div>
           </section>
-          <p className={styles.muted}>
-            {selected.is_active
-              ? 'Для изменения содержания скройте квиз. После первого участника редактирование закрывается.'
-              : 'После первого участника содержание изменить нельзя.'}
-          </p>
-          {!selected.is_active && <RoundEditor key={selected.id} quizId={selected.id} />}
+          <QuizManagement key={selected.id} quiz={selected} />
         </>
       ) : (
         <Feedback message="Создайте первый квиз." />

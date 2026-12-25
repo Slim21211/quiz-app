@@ -81,7 +81,14 @@ test('ordinary participants cannot mutate content or request arbitrary media', a
   mockDatabase(context, () => {
     throw new Error('Private table accessed');
   });
-  for (const action of ['round', 'media-upload', 'media-preview', 'question', 'review']) {
+  for (const action of [
+    'round',
+    'media-upload',
+    'media-preview',
+    'question',
+    'review',
+    'quiz-test-reset',
+  ]) {
     const response = responseMock();
     await handler(
       request(action, action === 'media-preview' ? 'GET' : action === 'review' ? 'PATCH' : 'POST'),
@@ -176,4 +183,93 @@ test('round API rejects malformed single-line drafts before the round RPC', asyn
     );
     assert.equal(response.statusCode, 400);
   }
+});
+
+test('administrator catalog exposes content locks without exposing participant IDs', async (context) => {
+  mockDatabase(
+    context,
+    (url) => {
+      if (url.pathname.endsWith('/quizzes'))
+        return jsonResponse([
+          { id: quizId, questions: [{ count: 7 }], participants: [{ count: 1 }] },
+        ]);
+      assert.equal(url.searchParams.get('user_id'), `eq.${userId}`);
+      assert.equal(url.searchParams.get('select'), 'quiz_id');
+      return jsonResponse([{ quiz_id: quizId }]);
+    },
+    true,
+  );
+  const response = responseMock();
+  await handler(request('quizzes'), response);
+  assert.equal(response.body[0].participant_count, 1);
+  assert.equal(response.body[0].can_reset_test_attempt, true);
+  assert.equal('participants' in response.body[0], false);
+});
+test('quiz names can be changed without modifying publication or content', async (context) => {
+  mockDatabase(
+    context,
+    (url, options) => {
+      assert.ok(url.pathname.endsWith('/quizzes'));
+      assert.equal(options.method, 'PATCH');
+      assert.deepEqual(JSON.parse(options.body), { name: 'Updated quiz' });
+      assert.equal(url.searchParams.get('id'), `eq.${quizId}`);
+      return jsonResponse({ id: quizId });
+    },
+    true,
+  );
+  const response = responseMock();
+  await handler(
+    request('quiz', 'PATCH', {
+      id: quizId,
+      name: 'Updated quiz',
+      slug: 'forged-change',
+      is_admin: true,
+    }),
+    response,
+  );
+  assert.equal(response.statusCode, 200);
+});
+for (const scenario of ['published', 'other-player', 'legacy-player']) {
+  test(`test reset refuses ${scenario} attempts without deleting data`, async (context) => {
+    mockDatabase(
+      context,
+      (url, options) => {
+        assert.notEqual(options.method, 'DELETE');
+        if (url.pathname.endsWith('/quizzes'))
+          return jsonResponse({ id: quizId, is_active: scenario === 'published' });
+        assert.ok(url.pathname.endsWith('/participants'));
+        return jsonResponse([
+          { id: questionId, user_id: scenario === 'legacy-player' ? null : 'someone-else' },
+        ]);
+      },
+      true,
+    );
+    const response = responseMock();
+    await handler(
+      request('quiz-test-reset', 'POST', { quiz_id: quizId, user_id: 'someone-else' }),
+      response,
+    );
+    assert.equal(response.statusCode, 409);
+  });
+}
+test('test reset deletes only the authenticated administrator attempt from a hidden quiz', async (context) => {
+  mockDatabase(
+    context,
+    (url, options) => {
+      if (url.pathname.endsWith('/quizzes')) return jsonResponse({ id: quizId, is_active: false });
+      assert.equal(url.searchParams.get('quiz_id'), `eq.${quizId}`);
+      if (options.method === 'DELETE') {
+        assert.equal(url.searchParams.get('user_id'), `eq.${userId}`);
+        return jsonResponse([{ id: questionId }]);
+      }
+      return jsonResponse([{ id: questionId, user_id: userId }]);
+    },
+    true,
+  );
+  const response = responseMock();
+  await handler(
+    request('quiz-test-reset', 'POST', { quiz_id: quizId, user_id: 'forged-user-id' }),
+    response,
+  );
+  assert.deepEqual(response.body, { reset_count: 1 });
 });

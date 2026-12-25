@@ -1,5 +1,7 @@
-import type { RoundQuestion, AnswerDraft, QuizRound } from './types';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef, useId } from 'react';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { AnswerSheet } from './AnswerSheet';
+import { RoundControls, QuestionNavigation } from './RoundControls';
 import { Link, useParams } from 'react-router-dom';
 import { useGetQuizzesQuery } from '@/app/api';
 import { UserGate } from '@/features/auth/UserGate';
@@ -11,72 +13,19 @@ import common from '@/App.module.scss';
 import styles from './Rounds.module.scss';
 
 const letters = 'АБВГДЕЖЗИКЛ';
-function AnswerRow({
-  question,
-  draft,
-  round,
-  disabled,
-  onChange,
-}: {
-  question: RoundQuestion;
-  draft: AnswerDraft;
-  round: QuizRound;
-  disabled: boolean;
-  onChange: (questionId: string, text: string, stake: number) => void;
-}) {
-  const answer = draft[question.id] || { text: '', stake: 0 };
-  const labels = question.answer_format === 'parts' ? question.field_labels : ['Ответ'];
-  const parts = question.answer_format === 'parts' ? answer.text.split(' | ') : [answer.text];
-  return (
-    <div className={styles.answerRow}>
-      <strong>{question.is_bonus ? '+' : question.order_number}</strong>
-      <div className={styles.fields}>
-        {labels.map((label, index) => (
-          <label className={common.field} key={label + index}>
-            <span>{label}</span>
-            <input
-              aria-label={`${question.is_bonus ? 'Бонус' : `Вопрос ${question.order_number}`}: ${label}`}
-              disabled={disabled || question.locked}
-              autoComplete="off"
-              enterKeyHint="next"
-              maxLength={Math.floor(1900 / labels.length)}
-              value={parts[index] || ''}
-              onChange={(event) => {
-                const updated = labels.map((_label, partIndex) =>
-                  partIndex === index ? event.target.value : parts[partIndex] || '',
-                );
-                onChange(
-                  question.id,
-                  updated.join(question.answer_format === 'parts' ? ' | ' : ''),
-                  answer.stake,
-                );
-              }}
-            />
-          </label>
-        ))}
-      </div>
-      {round.stake_mode !== 'none' && (
-        <label className={common.field}>
-          Ставка
-          <select
-            disabled={disabled || question.locked}
-            value={answer.stake}
-            onChange={(event) => onChange(question.id, answer.text, Number(event.target.value))}
-          >
-            <option value={0}>Без ставки</option>
-            <option value={1}>+1 / −1</option>
-            <option value={2}>+2 / −2</option>
-          </select>
-        </label>
-      )}
-    </div>
-  );
-}
-
 function ActiveRound({ quizId }: { quizId: string }) {
   const session = useRoundSession(quizId);
   const [questionIndex, setQuestionIndex] = useState(0);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [confirmSend, setConfirmSend] = useState(false);
+  const sheetId = useId();
+  const questionRef = useRef<HTMLElement>(null);
+  function showQuestion(index: number): void {
+    setQuestionIndex(index);
+    setSheetOpen(false);
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    requestAnimationFrame(() => questionRef.current?.scrollIntoView({ block: 'start' }));
+  }
   const state = session.state;
   if (!state)
     return (
@@ -164,7 +113,7 @@ function ActiveRound({ quizId }: { quizId: string }) {
         </div>
       ) : (
         <>
-          <article className={styles.question}>
+          <article className={styles.question} ref={questionRef}>
             <span className={common.eyebrow}>
               {question.is_bonus
                 ? 'Бонусный вопрос'
@@ -181,95 +130,56 @@ function ActiveRound({ quizId }: { quizId: string }) {
                 ))}
               </ol>
             )}
-            <div className={styles.navigation}>
-              <button
-                className={common.secondary}
-                disabled={questionIndex === 0}
-                onClick={() => {
-                  setQuestionIndex(questionIndex - 1);
-                  setSheetOpen(false);
-                  document.activeElement instanceof HTMLElement && document.activeElement.blur();
-                }}
-              >
-                Назад
-              </button>
-              <span>
-                {questionIndex + 1} / {state.questions.length}
-              </span>
-              <button
-                className={common.secondary}
-                disabled={questionIndex === state.questions.length - 1}
-                onClick={() => {
-                  setQuestionIndex(questionIndex + 1);
-                  setSheetOpen(false);
-                  document.activeElement instanceof HTMLElement && document.activeElement.blur();
-                }}
-              >
-                Далее
-              </button>
-            </div>
+            <QuestionNavigation
+              index={questionIndex}
+              total={state.questions.length}
+              onChange={showQuestion}
+            />
           </article>
-          <aside className={styles.sheet} data-open={sheetOpen}>
+          {sheetOpen && (
             <button
-              className={`${common.secondary} ${styles.sheetToggle}`}
-              onClick={() => setSheetOpen(!sheetOpen)}
-            >
-              {sheetOpen ? 'Скрыть ответы' : 'Открыть бланк ответов'}
-            </button>
-            <div className={styles.sheetBody}>
-              <h2>Бланк ответов</h2>
-              <p className={common.muted}>
-                {session.saving ? 'Сохраняем…' : 'Ответы сохраняются автоматически'} · до завершения
-                раунда можно исправлять
-              </p>
-              {state.round.stake_mode !== 'none' && (
-                <p>
-                  {state.round.stake_mode === 'bonus'
-                    ? 'За верный ответ прибавляется ставка, за неверный — вычитается.'
-                    : 'Ставка заменяет стоимость ответа, если она больше; за неверный ответ ставка вычитается.'}
-                </p>
-              )}
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  if (questionIndex < state.questions.length - 1) {
-                    setQuestionIndex(questionIndex + 1);
-                    setSheetOpen(false);
-                  }
-                  document.activeElement instanceof HTMLElement && document.activeElement.blur();
-                }}
-              >
-                {state.questions.map((item) => (
-                  <AnswerRow
-                    key={item.id}
-                    question={item}
-                    round={round}
-                    draft={session.draft}
-                    disabled={session.locked}
-                    onChange={session.updateAnswer}
-                  />
-                ))}
-                <button
-                  type="submit"
-                  className={styles.enterButton}
-                  tabIndex={-1}
-                  aria-hidden="true"
-                >
-                  Следующий вопрос
-                </button>
-              </form>
-              <button
-                className={common.primary}
-                disabled={session.locked}
-                onClick={() => {
-                  if (window.confirm('Сдать бланк? Изменить ответы после отправки нельзя.'))
-                    void session.finish();
-                }}
-              >
-                Сдать раунд
-              </button>
-            </div>
-          </aside>
+              type="button"
+              className={styles.sheetBackdrop}
+              aria-label="Закрыть бланк ответов"
+              onClick={() => setSheetOpen(false)}
+            />
+          )}
+          <AnswerSheet
+            id={sheetId}
+            open={sheetOpen}
+            questions={state.questions}
+            draft={session.draft}
+            round={round}
+            disabled={session.locked}
+            saveStatus={session.saveStatus}
+            saveError={session.saveError}
+            onChange={session.updateAnswer}
+            onNext={() => showQuestion(Math.min(questionIndex + 1, state.questions.length - 1))}
+            onSend={() => setConfirmSend(true)}
+            onRetry={() => {
+              void session.command('save');
+            }}
+          />
+          <RoundControls
+            index={questionIndex}
+            total={state.questions.length}
+            onChange={showQuestion}
+            open={sheetOpen}
+            sheetId={sheetId}
+            onQuestions={() => showQuestion(questionIndex)}
+            onAnswers={() => setSheetOpen(!sheetOpen)}
+          />
+          <ConfirmDialog
+            open={confirmSend && !session.locked}
+            title="Отправить ответы?"
+            message="Ответы этого раунда будут отправлены на проверку. После отправки изменить их нельзя."
+            confirmLabel="Отправить"
+            onCancel={() => setConfirmSend(false)}
+            onConfirm={() => {
+              setConfirmSend(false);
+              void session.finish();
+            }}
+          />
         </>
       )}
     </section>

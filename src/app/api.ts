@@ -89,7 +89,10 @@ export const api = createApi({
       query: (body) => ({ url: '?action=quiz', method: 'POST', body }),
       invalidatesTags: ['Quiz'],
     }),
-    updateQuiz: builder.mutation<void, { id: string; is_active: boolean }>({
+    updateQuiz: builder.mutation<
+      void,
+      { id: string; is_active: boolean } | { id: string; name: string }
+    >({
       query: (body) => ({ url: '?action=quiz', method: 'PATCH', body }),
       invalidatesTags: ['Quiz'],
     }),

@@ -11,6 +11,8 @@ export interface Quiz {
   is_active: boolean;
   created_at: string;
   question_count: number;
+  participant_count?: number;
+  can_reset_test_attempt?: boolean;
 }
 
 export interface Question {

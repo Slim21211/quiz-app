@@ -59,6 +59,11 @@ interface MockOptions {
   completed?: boolean;
   endpoint?: string;
   delaySave?: boolean;
+  failedSaves?: number;
+  manyQuestions?: boolean;
+  published?: boolean;
+  ownTest?: boolean;
+  otherParticipants?: boolean;
 }
 async function mockApp(page: Page, options: MockOptions = {}) {
   const commands: RoundCommand[] = [];
@@ -66,6 +71,27 @@ async function mockApp(page: Page, options: MockOptions = {}) {
   let started = false;
   let finished = false;
   let draft: AnswerDraft = {};
+  let failuresRemaining = options.failedSaves || 0;
+  let published = options.published ?? !options.admin;
+  let ownTest = options.ownTest || false;
+  let quizName = 'Тестовый квиз';
+  const currentRound: QuizRound = {
+    ...round,
+    stake_mode: options.manyQuestions ? 'none' : round.stake_mode,
+  };
+  const roundQuestions = options.manyQuestions
+    ? Array.from({ length: 7 }, (_item, index) => ({
+        ...questions[0],
+        id: `00000000-0000-4000-8000-${String(index + 100).padStart(12, '0')}`,
+        order_number: index + 1,
+        question_text: index === 0 ? 'Первый вопрос' : `Вопрос ${index + 1}`,
+        options: Array.from(
+          { length: 4 },
+          (_option, optionIndex) =>
+            `Вариант ${optionIndex + 1}. Длинное описание ответа, чтобы проверить прокрутку вопроса и доступность нижней навигации на телефоне.`,
+        ),
+      }))
+    : questions;
   await page.route(options.endpoint ? `${options.endpoint}**` : '**/api/quiz?**', async (route) => {
     const request = route.request();
     const action = new URL(request.url()).searchParams.get('action');
@@ -112,13 +138,30 @@ async function mockApp(page: Page, options: MockOptions = {}) {
       body = [
         {
           id: quizId,
-          name: 'Тестовый квиз',
+          name: quizName,
           slug: 'test',
-          is_active: !options.admin,
+          is_active: published,
+          ...(options.admin
+            ? {
+                participant_count: options.otherParticipants ? 2 : ownTest ? 1 : 0,
+                can_reset_test_attempt: ownTest && !options.otherParticipants,
+              }
+            : {}),
           created_at: '2026-12-25',
           question_count: 2,
         },
       ];
+    if (action === 'quiz') {
+      const change: { name?: string; is_active?: boolean } = request.postDataJSON();
+      if (change.name !== undefined) quizName = change.name;
+      if (change.is_active !== undefined) published = change.is_active;
+      body = { success: true };
+    }
+    if (action === 'quiz-test-reset') {
+      expect(published).toBe(false);
+      ownTest = false;
+      body = { reset_count: 1 };
+    }
     if (action === 'my-progress')
       body = options.completed
         ? [
@@ -161,12 +204,17 @@ async function mockApp(page: Page, options: MockOptions = {}) {
         playing: [],
       };
     if (action === 'review-count') body = { count: 12 };
-    if (action === 'rounds') body = [round];
-    if (action === 'questions') body = questions;
+    if (action === 'rounds') body = [currentRound];
+    if (action === 'questions') body = roundQuestions;
     if (action === 'review') body = [];
     if (action === 'round-play') {
       const command: RoundCommand = request.postDataJSON();
       commands.push(command);
+      if (command.operation === 'save' && failuresRemaining > 0) {
+        failuresRemaining -= 1;
+        await route.abort('failed');
+        return;
+      }
       if (command.operation === 'start') started = true;
       if (command.operation === 'save') draft = command.answers || {};
       if (command.operation === 'exit' || command.operation === 'submit') {
@@ -176,7 +224,7 @@ async function mockApp(page: Page, options: MockOptions = {}) {
       body = {
         server_time: new Date().toISOString(),
         completed: finished,
-        round: finished ? null : round,
+        round: finished ? null : currentRound,
         attempt:
           started && !finished
             ? {
@@ -188,7 +236,7 @@ async function mockApp(page: Page, options: MockOptions = {}) {
             : null,
         questions:
           started && !finished
-            ? questions.map(
+            ? roundQuestions.map(
                 ({
                   correct_answer: _private,
                   accepted_answers: _aliases,
@@ -212,7 +260,7 @@ async function startRound(page: Page) {
 }
 async function openSheet(page: Page) {
   if ((page.viewportSize()?.width || 1000) < 701)
-    await page.getByRole('button', { name: 'Открыть бланк ответов' }).click();
+    await page.getByRole('button', { name: 'Бланк ответов', exact: true }).click();
 }
 
 test('catalog and sticky navigation fit the viewport without Telegram requests', async ({
@@ -252,10 +300,10 @@ test('mobile sheet starts hidden and collapses after changing question; answers 
   if ((page.viewportSize()?.width || 1000) < 701) await expect(input).toBeHidden();
   await openSheet(page);
   await input.fill('А');
-  await page.getByRole('button', { name: 'Далее', exact: true }).click();
+  await page.getByRole('button', { name: 'Следующий вопрос', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Кто исполнил песню?' })).toBeVisible();
   if ((page.viewportSize()?.width || 1000) < 701) await expect(input).toBeHidden();
-  await page.getByRole('button', { name: 'Назад', exact: true }).click();
+  await page.getByRole('button', { name: 'Предыдущий вопрос', exact: true }).click();
   await openSheet(page);
   await expect(input).toHaveValue('А');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -422,8 +470,11 @@ test('a delayed draft response cannot reopen a submitted round', async ({ page }
       ),
     )
     .toBe(true);
-  page.once('dialog', (dialog) => dialog.accept());
-  await page.getByRole('button', { name: 'Сдать раунд', exact: true }).click();
+  await page.getByRole('button', { name: 'Отправить ответы', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Отправить ответы?' })
+    .getByRole('button', { name: 'Отправить', exact: true })
+    .click();
   await expect(page.getByRole('heading', { name: 'Квиз завершён' })).toBeVisible();
   await page.waitForResponse(
     (response) =>
@@ -432,4 +483,165 @@ test('a delayed draft response cannot reopen a submitted round', async ({ page }
   );
   await expect(page.getByRole('heading', { name: 'Квиз завершён' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Первый вопрос', exact: true })).toHaveCount(0);
+});
+
+test('background saving succeeds without a false loading error', async ({ page }) => {
+  await mockApp(page);
+  await startRound(page);
+  await openSheet(page);
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().includes('action=round-play') &&
+      response.request().postDataJSON().operation === 'save',
+  );
+  await page.getByRole('textbox', { name: 'Вопрос 1: Ответ' }).fill('А');
+  await saved;
+  await expect(page.getByRole('heading', { name: 'Первый вопрос', exact: true })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('unchanged answer sheets do not issue background saves', async ({ page }) => {
+  const commands = await mockApp(page);
+  await page.clock.install();
+  await startRound(page);
+  await page.clock.fastForward(1500);
+  expect(commands.filter((command) => command.operation === 'save')).toHaveLength(0);
+});
+test('a temporary save failure retries and clears its status without losing the answer', async ({
+  page,
+}) => {
+  const commands = await mockApp(page, { failedSaves: 1 });
+  await startRound(page);
+  await openSheet(page);
+  const input = page.getByRole('textbox', { name: 'Вопрос 1: Ответ' });
+  await input.fill('Б');
+  await expect(page.getByText('Не удалось сохранить изменения. Повторяем…')).toBeVisible();
+  await expect(input).toHaveValue('Б');
+  await expect(page.getByText('Все изменения сохранены')).toBeVisible();
+  expect(commands.filter((command) => command.operation === 'save')).toHaveLength(2);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+test('compact answer rows and navigation stay usable while scrolling', async ({
+  page,
+}, testInfo) => {
+  await mockApp(page, { manyQuestions: true });
+  await startRound(page);
+  const mobile = (page.viewportSize()?.width || 1000) < 701;
+  if (mobile) {
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect(page.getByRole('navigation', { name: 'Управление раундом' })).toBeInViewport();
+    await expect(
+      page.getByRole('button', { name: 'Следующий вопрос', exact: true }),
+    ).toBeInViewport();
+  }
+  await openSheet(page);
+  const first = page.getByRole('textbox', { name: 'Вопрос 1: Ответ' });
+  const second = page.getByRole('textbox', { name: 'Вопрос 2: Ответ' });
+  const firstBounds = await first.boundingBox();
+  const secondBounds = await second.boundingBox();
+  expect(firstBounds).not.toBeNull();
+  expect(secondBounds).not.toBeNull();
+  if (firstBounds && secondBounds) expect(secondBounds.y - firstBounds.y).toBeLessThan(72);
+  const last = page.getByRole('textbox', { name: 'Вопрос 7: Ответ' });
+  await last.scrollIntoViewIfNeeded();
+  await last.fill('Г');
+  await expect(
+    page.getByRole('button', { name: 'Отправить ответы', exact: true }),
+  ).toBeInViewport();
+  if (mobile) {
+    await expect(
+      page.getByRole('button', { name: 'Следующий вопрос', exact: true }),
+    ).toBeInViewport();
+    await page.screenshot({ path: `/private/tmp/quiz-round-${testInfo.project.name}-sheet.png` });
+    await page.getByRole('button', { name: 'Следующий вопрос', exact: true }).click();
+    await expect(last).toBeHidden();
+    await expect(page.getByRole('heading', { name: 'Вопрос 2', exact: true })).toBeInViewport();
+  }
+});
+test('sending answers uses an accessible custom confirmation and preserves the draft on cancel', async ({
+  page,
+}) => {
+  const commands = await mockApp(page);
+  let nativeDialogs = 0;
+  page.on('dialog', async (dialog) => {
+    nativeDialogs += 1;
+    await dialog.dismiss();
+  });
+  await startRound(page);
+  await openSheet(page);
+  const input = page.getByRole('textbox', { name: 'Вопрос 1: Ответ' });
+  await input.fill('А');
+  await page.getByRole('button', { name: 'Отправить ответы', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Отправить ответы?' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Отмена', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(input).toHaveValue('А');
+  expect(commands.some((command) => command.operation === 'submit')).toBe(false);
+  await page.getByRole('button', { name: 'Отправить ответы', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Отправить', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Квиз завершён' })).toBeVisible();
+  expect(nativeDialogs).toBe(0);
+});
+test('editor deletion confirmations are custom and cancellable', async ({ page }) => {
+  await mockApp(page, { admin: true });
+  let deletions = 0;
+  page.on('request', (request) => {
+    if (request.method() === 'DELETE') deletions += 1;
+  });
+  await page.goto('/admin/quizzes');
+  await page.getByRole('button', { name: 'Удалить', exact: true }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'Удалить вопрос?' });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).not.toBeVisible();
+  expect(deletions).toBe(0);
+});
+
+test('published quizzes have an explicit edit action that opens questions after hiding', async ({
+  page,
+}) => {
+  await mockApp(page, { admin: true, published: true });
+  await page.goto('/admin/quizzes');
+  await expect(page.getByRole('button', { name: 'Добавить вопрос', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Редактировать', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Перейти к редактированию?' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Редактировать', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Добавить вопрос', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Изменить', exact: true }).first().click();
+  await expect(page.getByLabel('Формат ответа')).toBeVisible();
+});
+test('own test attempts can be reset explicitly to unlock question editing', async ({ page }) => {
+  await mockApp(page, { admin: true, published: true, ownTest: true });
+  let resets = 0;
+  page.on('request', (request) => {
+    if (request.url().includes('action=quiz-test-reset')) resets += 1;
+  });
+  await page.goto('/admin/quizzes');
+  await page.getByRole('button', { name: 'Редактировать', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Сбросить тест и редактировать?' });
+  await expect(dialog).toBeVisible();
+  expect(resets).toBe(0);
+  await dialog.getByRole('button', { name: 'Отмена', exact: true }).click();
+  expect(resets).toBe(0);
+  await page.getByRole('button', { name: 'Редактировать', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Сбросить и открыть', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Добавить вопрос', exact: true })).toBeVisible();
+  expect(resets).toBe(1);
+});
+test('other participants keep content locked while the quiz name remains editable', async ({
+  page,
+}) => {
+  await mockApp(page, { admin: true, published: true, ownTest: true, otherParticipants: true });
+  await page.goto('/admin/quizzes');
+  await expect(page.getByRole('button', { name: 'Редактировать', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Добавить вопрос', exact: true })).toHaveCount(0);
+  await expect(page.getByText('Есть результаты других участников', { exact: false })).toBeVisible();
+  await page.getByLabel('Название квиза', { exact: true }).fill('Обновлённое название');
+  await page.getByRole('button', { name: 'Сохранить название', exact: true }).click();
+  await expect(page.getByLabel('Название квиза', { exact: true })).toHaveValue(
+    'Обновлённое название',
+  );
+  await expect(page.getByText('Название сохранено.', { exact: true })).toBeVisible();
 });

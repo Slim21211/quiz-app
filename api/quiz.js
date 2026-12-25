@@ -1,5 +1,6 @@
 import { resolveUser, loginVk } from '../server/vk-auth.js';
 import { roundRoutes, questionFields, signMedia } from '../server/rounds.js';
+import { resetOwnQuizAttempt } from '../server/quiz-admin.js';
 import { MAX_JSON_BYTES } from '../server/limits.js';
 import { handleCors } from '../server/cors.js';
 import { createHmac } from 'node:crypto';
@@ -109,6 +110,7 @@ const methods = {
   'my-review': ['GET'],
   'review-count': ['GET'],
   quiz: ['POST', 'PATCH'],
+  'quiz-test-reset': ['POST'],
   questions: ['GET'],
   question: ['POST', 'PATCH', 'DELETE'],
   review: ['GET', 'PATCH'],
@@ -154,8 +156,19 @@ export default async function handler(request, response) {
       await rateLimit(request, response, 'round', 300, 60, user?.id);
       return await roundRoutes(action, request, response, supabase, checked, user);
     }
-    if (['quiz', 'questions', 'question', 'review', 'review-count'].includes(action) && !admin)
+    if (
+      ['quiz', 'quiz-test-reset', 'questions', 'question', 'review', 'review-count'].includes(
+        action,
+      ) &&
+      !admin
+    )
       throw new HttpError(403, 'Доступ только для организатора.');
+    if (action === 'quiz-test-reset') {
+      await rateLimit(request, response, 'test-reset', 10, 60, user.id);
+      return response.json(
+        await resetOwnQuizAttempt(supabase, checked, uuidField(body.quiz_id), user.id),
+      );
+    }
     const reviewPlayer = action === 'my-review' ? user : null;
     if (action === 'my-review' && !reviewPlayer)
       throw new HttpError(401, 'Войдите через ВК, чтобы посмотреть свои ответы.');
@@ -210,28 +223,53 @@ export default async function handler(request, response) {
     if (action === 'quizzes') {
       let query = supabase
         .from('quizzes')
-        .select('*, questions(count)')
+        .select(admin ? '*, questions(count), participants(count)' : '*, questions(count)')
         .order('created_at', { ascending: false })
         .order('id');
       if (!admin) query = query.eq('is_active', true);
       const quizzes = await readRows(query);
+      const ownQuizIds = admin
+        ? new Set(
+            (
+              await readRows(
+                supabase.from('participants').select('quiz_id').eq('user_id', user.id).order('id'),
+              )
+            ).map((participant) => participant.quiz_id),
+          )
+        : new Set();
       return response.json(
-        quizzes.map(({ questions, ...quiz }) => ({
+        quizzes.map(({ questions, participants, ...quiz }) => ({
           ...quiz,
           question_count: questions[0]?.count || 0,
+          ...(admin
+            ? {
+                participant_count: participants?.[0]?.count || 0,
+                can_reset_test_attempt: participants?.[0]?.count === 1 && ownQuizIds.has(quiz.id),
+              }
+            : {}),
         })),
       );
     }
     if (action === 'quiz') {
       if (request.method === 'PATCH') {
-        if (typeof body.is_active !== 'boolean')
-          throw new HttpError(400, 'Некорректный статус квиза.');
-        checked(
+        const fields = {};
+        if (body.is_active !== undefined) {
+          if (typeof body.is_active !== 'boolean')
+            throw new HttpError(400, 'Некорректный статус квиза.');
+          fields.is_active = body.is_active;
+        }
+        if (body.name !== undefined) fields.name = textField(body.name, 'Название', 120);
+        if (Object.keys(fields).length === 0)
+          throw new HttpError(400, 'Укажите название или статус квиза.');
+        const updated = checked(
           await supabase
             .from('quizzes')
-            .update({ is_active: body.is_active })
-            .eq('id', uuidField(body.id)),
+            .update(fields)
+            .eq('id', uuidField(body.id))
+            .select('id')
+            .maybeSingle(),
         );
+        if (!updated) throw new HttpError(404, 'Квиз не найден.');
         return response.json({ success: true });
       }
       const name = textField(body.name, 'Название', 120);

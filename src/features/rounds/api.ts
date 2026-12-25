@@ -21,11 +21,16 @@ export const roundsApi = api.injectEndpoints({
         method: 'POST',
         body,
         keepalive: body.operation === 'exit',
+        timeout: 15000,
       }),
       invalidatesTags: (_result, _error, body) =>
         body.operation === 'save' || body.operation === 'state'
           ? []
-          : ['Progress', 'Answer', 'ReviewCount'],
+          : ['Quiz', 'Progress', 'Answer', 'ReviewCount'],
+    }),
+    resetOwnTest: builder.mutation<{ reset_count: number }, string>({
+      query: (quiz_id) => ({ url: '?action=quiz-test-reset', method: 'POST', body: { quiz_id } }),
+      invalidatesTags: ['Quiz', 'Question', 'Progress', 'Answer', 'ReviewCount'],
     }),
     saveRoundQuestion: builder.mutation<void, QuestionInput & { id?: string }>({
       query: (body) => ({ url: '?action=question', method: body.id ? 'PATCH' : 'POST', body }),
@@ -48,6 +53,7 @@ export const {
   useSaveRoundMutation,
   useDeleteRoundMutation,
   useRoundTurnMutation,
+  useResetOwnTestMutation,
   useSaveRoundQuestionMutation,
   useUploadMediaMutation,
   useConfirmMediaMutation,
