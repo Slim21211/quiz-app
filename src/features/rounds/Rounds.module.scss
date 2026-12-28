@@ -272,12 +272,34 @@
 .answerRow[data-current='true'] .stakeField {
   display: flex;
 }
-.stakeField select {
-  width: auto;
+.stakeOptions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
   flex: 1;
   min-width: 0;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.stakeOptions button {
+  min-width: 0;
+  min-height: 36px;
   padding: 6px 8px;
-  font-size: 13px;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.stakeOptions button:hover:not(:disabled):not([aria-pressed='true']) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.stakeOptions button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-text);
 }
 .saveStatus {
   display: flex;
@@ -580,9 +602,6 @@
   .answerRow[data-current='true'] .stakeField {
     justify-content: flex-end;
   }
-  .stakeField select {
-    flex: 0 1 auto;
-  }
   .sheetPages {
     display: none;
   }
@@ -673,8 +692,9 @@
     min-height: 36px;
     padding: 6px 10px;
   }
-  .stakeField select {
-    padding: 4px;
+  .stakeOptions button {
+    min-height: 32px;
+    padding: 4px 8px;
   }
   .roundControls {
     padding-top: 6px;

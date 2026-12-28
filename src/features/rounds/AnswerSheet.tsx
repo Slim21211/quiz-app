@@ -94,18 +94,22 @@ function AnswerRow({
         ))}
       </div>
       {round.stake_mode !== 'none' && (
-        <label className={styles.stakeField}>
-          Ставка
-          <select
-            disabled={disabled || question.locked}
-            value={answer.stake}
-            onChange={(event) => onChange(question.id, answer.text, Number(event.target.value))}
-          >
-            <option value={0}>Без ставки</option>
-            <option value={1}>+1 / −1</option>
-            <option value={2}>+2 / −2</option>
-          </select>
-        </label>
+        <div className={styles.stakeField}>
+          <span>Ставка</span>
+          <div className={styles.stakeOptions} role="group" aria-label="Ставка">
+            {[0, 1, 2].map((stake) => (
+              <button
+                key={stake}
+                type="button"
+                disabled={disabled || question.locked}
+                aria-pressed={answer.stake === stake}
+                onClick={() => onChange(question.id, answer.text, stake)}
+              >
+                {stake === 0 ? 'Без ставки' : `+${stake} / −${stake}`}
+              </button>
+            ))}
+          </div>
+        </div>
       )}
     </div>
   );

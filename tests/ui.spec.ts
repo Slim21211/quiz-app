@@ -410,7 +410,10 @@ test('parts, stakes and Enter are saved to the shared round sheet', async ({ pag
   await selectQuestion(page, 1);
   await page.getByRole('textbox', { name: 'Бонус: Исполнитель' }).fill('Группа');
   await page.getByRole('textbox', { name: 'Бонус: Песня' }).fill('Название');
-  await page.getByRole('combobox', { name: 'Ставка', exact: true }).selectOption('2');
+  await page
+    .getByRole('group', { name: 'Ставка', exact: true })
+    .getByRole('button', { name: '+2 / −2', exact: true })
+    .click();
   await expect
     .poll(() =>
       commands.some(
