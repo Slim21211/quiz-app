@@ -18,6 +18,9 @@
   --muted: #a6afbf;
   --accent: #b7b4f4;
   --accent-text: #211f36;
+  --success: #7bdca2;
+  --success-bg: #163426;
+  --danger-bg: #3a2225;
   --danger: #ffaaa5;
   --radius: 12px;
 }

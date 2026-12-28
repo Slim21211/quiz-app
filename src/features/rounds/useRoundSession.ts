@@ -78,7 +78,10 @@ export function useRoundSession(quizId: string) {
           visit_id: visitId,
           operation,
           media_prepared: mediaPrepared,
-          round_id: current.state?.round?.id,
+          round_id:
+            operation === 'acknowledge'
+              ? current.state?.review_round?.id
+              : current.state?.round?.id,
           answers: current.draft,
           revision: current.revision,
         }).unwrap();

@@ -38,6 +38,7 @@ BEGIN
   state := public.round_turn(user_id_value,quiz_id_value,second_visit,'enter');
   IF state->'attempt' <> 'null' OR state->'round'->>'id' <> second_round::TEXT THEN RAISE EXCEPTION 'Reload did not forfeit round'; END IF;
   IF NOT EXISTS(SELECT 1 FROM public.answers WHERE participant_id = participant_id_value AND question_id = first_question AND is_correct = true AND points_awarded = 1) THEN RAISE EXCEPTION 'Saved draft/alias not graded'; END IF;
+  state := public.round_turn(user_id_value,quiz_id_value,second_visit,'acknowledge',first_round);
   state := public.round_turn(user_id_value,quiz_id_value,second_visit,'start',second_round);
   state := public.round_turn(user_id_value,quiz_id_value,second_visit,'submit',second_round,jsonb_build_object(second_question::TEXT,jsonb_build_object('text','Manual response','stake',2)),1);
   IF (state->>'completed')::BOOLEAN IS DISTINCT FROM true THEN RAISE EXCEPTION 'Quiz not finished'; END IF;

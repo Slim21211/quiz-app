@@ -467,7 +467,7 @@
   border-left: 3px solid var(--line);
   border-radius: var(--radius);
   &[data-verdict='correct'] {
-    border-left-color: var(--accent);
+    border-left-color: var(--success);
   }
   &[data-verdict='incorrect'] {
     border-left-color: var(--danger);
@@ -962,4 +962,43 @@
   .playViewport .main {
     padding-block: 4px;
   }
+}
+
+.verdictBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--muted);
+  background: var(--bg);
+  &[data-verdict='correct'] {
+    color: var(--success);
+    background: var(--success-bg);
+  }
+  &[data-verdict='incorrect'] {
+    color: var(--danger);
+    background: var(--danger-bg);
+  }
+}
+.appealStatus,
+.appealForm {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 12px;
+  font-size: 14px;
+}
+.appealStatus p {
+  color: var(--muted);
+}
+.reviewOptions {
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+  margin: 16px 0;
 }

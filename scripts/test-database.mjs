@@ -69,9 +69,13 @@ try {
       '-f',
       'supabase/migrations/202612280001_answer_media.sql',
       '-f',
+      'supabase/migrations/202612280002_round_review_appeals.sql',
+      '-f',
       'tests/answer-media.sql',
       '-f',
       'tests/rounds.sql',
+      '-f',
+      'tests/round-review-appeals.sql',
     ]);
     if (legacy) sql(database, ['-f', 'tests/legacy-rounds.sql']);
     console.log(`${database}: schema, permissions, round progression and scoring passed.`);

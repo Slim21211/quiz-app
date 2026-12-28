@@ -707,3 +707,77 @@
     line-height: 1.4;
   }
 }
+
+.roundResults {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  gap: 16px;
+}
+.roundResults h1 {
+  font-size: 24px;
+  margin-top: 4px;
+}
+.scoreSummary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  border-block: 1px solid var(--line);
+  padding-block: 12px;
+}
+.scoreSummary > div {
+  display: grid;
+  gap: 4px;
+}
+.scoreSummary span,
+.scoreSummary small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.scoreSummary span {
+  min-height: 32px;
+  line-height: 1.35;
+}
+.scoreSummary strong {
+  font-size: 28px;
+  font-variant-numeric: tabular-nums;
+}
+.roundResultAnswers {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  gap: 16px;
+}
+.resultContinue {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  flex-shrink: 0;
+}
+.resultContinue > span {
+  font-size: 12px;
+  color: var(--muted);
+}
+@media (max-width: 760px) {
+  .roundResults {
+    gap: 12px;
+  }
+  .roundResults h1 {
+    font-size: 20px;
+  }
+  .scoreSummary strong {
+    font-size: 24px;
+  }
+  .resultContinue > span {
+    display: none;
+  }
+  .resultContinue .nextButton {
+    width: 100%;
+  }
+}

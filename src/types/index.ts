@@ -85,6 +85,8 @@ export interface QuizProgress {
 }
 
 export interface PersonalAnswer {
+  check_method?: 'exact' | 'normalized' | 'typo' | 'manual' | 'empty' | 'unmatched' | null;
+  appeal?: AnswerAppeal | null;
   points_awarded?: number;
   id: string;
   answer_text: string;
@@ -109,3 +111,34 @@ export interface UserSession {
   admin: boolean;
   user: { id: string; vk_id: number; display_name: string; is_admin: boolean } | null;
 }
+
+export interface AnswerAppeal {
+  id: string;
+  status: 'pending' | 'accepted' | 'rejected';
+  reason: string;
+  decision_note: string;
+}
+export interface PendingAppeal extends AnswerAppeal {
+  created_at: string;
+  answer: {
+    id: string;
+    answer_text: string;
+    is_correct: boolean;
+    participant: { participant_number: string | null };
+    question: { question_text: string; correct_answer: string; quiz_id: string };
+  };
+}
+export interface ResultSummary {
+  score: number;
+  correct_count: number;
+  total_count: number;
+}
+export type RoundResult =
+  | { status: 'not_started' | 'in_progress' | 'pending' }
+  | {
+      status: 'ready';
+      round: { id: string; name: string; order_number: number };
+      summary: ResultSummary;
+      overall: ResultSummary;
+      answers: PersonalAnswer[];
+    };

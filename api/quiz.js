@@ -1,5 +1,6 @@
+import { reviewRoutes, signReviewMedia } from '../server/reviews.js';
 import { resolveUser, loginVk } from '../server/vk-auth.js';
-import { roundRoutes, questionFields, signMedia } from '../server/rounds.js';
+import { roundRoutes, questionFields } from '../server/rounds.js';
 import { resetOwnQuizAttempt } from '../server/quiz-admin.js';
 import { MAX_JSON_BYTES } from '../server/limits.js';
 import { handleCors } from '../server/cors.js';
@@ -45,6 +46,16 @@ function checked(result) {
           'Раунд уже открыт в другом окне или завершён. Откройте квиз заново.',
         'Invalid next round': 'Этот раунд уже завершён или пока недоступен.',
         'Empty round': 'В раунде пока нет вопросов.',
+        'Invalid round review': 'Этот разбор уже просмотрен или недоступен. Обновите страницу.',
+        'Round review pending': 'Дождитесь проверки ответов этого раунда.',
+        'Review round before continuing':
+          'Посмотрите результаты предыдущего раунда перед продолжением.',
+        'Invalid appeal reason': 'Укажите причину обращения: до 1000 символов.',
+        'Answer is not available': 'Этот ответ недоступен для обращения.',
+        'Answer cannot be appealed': 'Оспорить можно только неправильный проверенный ответ.',
+        'Appeal is already resolved': 'Решение по обращению уже принято. Обновите список.',
+        'Admin required': 'Доступ только для организатора.',
+        'Invalid appeal decision': 'Проверьте решение и комментарий.',
         'Invalid draft': 'Бланк слишком большой или имеет неверный формат.',
         'Invalid answer': 'Проверьте ответы: одна строка до 2000 символов, ставка 0, 1 или 2.',
       };
@@ -115,6 +126,10 @@ const methods = {
   quizzes: ['GET'],
   'my-progress': ['GET'],
   'my-review': ['GET'],
+  'round-result': ['GET'],
+  'answer-appeal': ['POST'],
+  appeals: ['GET'],
+  'resolve-appeal': ['POST'],
   'review-count': ['GET'],
   quiz: ['POST', 'PATCH'],
   'quiz-test-reset': ['POST'],
@@ -176,6 +191,17 @@ export default async function handler(request, response) {
       !admin
     )
       throw new HttpError(403, 'Доступ только для организатора.');
+    if (['round-result', 'answer-appeal', 'appeals', 'resolve-appeal'].includes(action)) {
+      await rateLimit(
+        request,
+        response,
+        action === 'answer-appeal' ? 'appeal' : 'results',
+        action === 'answer-appeal' ? 10 : 300,
+        60,
+        user?.id,
+      );
+      return await reviewRoutes(action, request, response, supabase, checked, user, readRows);
+    }
     if (action === 'quiz-test-reset') {
       await rateLimit(request, response, 'test-reset', 10, 60, user.id);
       return response.json(
@@ -191,7 +217,12 @@ export default async function handler(request, response) {
         .select('id', { count: 'exact', head: true })
         .is('is_correct', null);
       checked(result);
-      return response.json({ count: result.count || 0 });
+      const appeals = await supabase
+        .from('answer_appeals')
+        .select('id', { count: 'exact', head: true })
+        .eq('status', 'pending');
+      checked(appeals);
+      return response.json({ count: (result.count || 0) + (appeals.count || 0) });
     }
     if (action === 'my-review') {
       // Read eligibility and answer details in one database snapshot.
@@ -199,7 +230,7 @@ export default async function handler(request, response) {
         await supabase
           .from('participants')
           .select(
-            'answers(id, answer_text, is_correct, points_awarded, stake, question:questions(id, question_text, correct_answer, explanation, order_number, options, media_id, answer_media_id)), quiz:quizzes!inner(is_active, questions(count))',
+            'answers(id, answer_text, is_correct, points_awarded, stake, check_method, appeal:answer_appeals(id,status,reason,decision_note), question:questions(id, question_text, correct_answer, explanation, order_number, options, media_id, answer_media_id)), quiz:quizzes!inner(is_active, questions(count))',
           )
           .eq('quiz_id', uuidField(request.query.quizId))
           .eq('user_id', reviewPlayer.id)
@@ -213,29 +244,24 @@ export default async function handler(request, response) {
       );
       if (!summary.completed) return response.json({ status: 'in_progress' });
       if (summary.pending_count > 0) return response.json({ status: 'pending' });
-      for (const answer of participant.answers) {
-        if (answer.question.media_id)
-          answer.question.media = await signMedia(supabase, checked, answer.question.media_id);
-        if (answer.question.answer_media_id)
-          answer.question.answer_media = await signMedia(
-            supabase,
-            checked,
-            answer.question.answer_media_id,
-          );
-      }
+      await signReviewMedia(supabase, checked, participant.answers);
       return response.json({
         status: 'ready',
         correct_count: summary.correct_count,
         score: summary.score,
         total_count: summary.total_count,
         answers: participant.answers
-          .map(({ id, answer_text, is_correct, points_awarded, question }) => ({
-            id,
-            answer_text,
-            points_awarded,
-            is_correct,
-            question,
-          }))
+          .map(
+            ({ id, answer_text, is_correct, points_awarded, check_method, appeal, question }) => ({
+              id,
+              answer_text,
+              points_awarded,
+              check_method,
+              appeal,
+              is_correct,
+              question,
+            }),
+          )
           .sort((left, right) => left.question.order_number - right.question.order_number),
       });
     }
@@ -350,7 +376,10 @@ export default async function handler(request, response) {
         checked(
           await supabase
             .from('answers')
-            .update({ is_correct: body.is_correct })
+            .update({
+              is_correct: body.is_correct,
+              check_method: body.is_correct === null ? null : 'manual',
+            })
             .eq('id', uuidField(body.id)),
         );
         return response.json({ success: true });

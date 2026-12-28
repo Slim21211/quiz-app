@@ -1,6 +1,6 @@
 import { useGetMyProgressQuery, useGetMyReviewQuery } from '@/app/api';
 import { Feedback, errorMessage } from '@/components/Feedback';
-import { Media } from '@/features/rounds/Media';
+import { AnswerReviewCard } from './AnswerReviewCard';
 import styles from '@/App.module.scss';
 
 export function PersonalResults({ quizId }: { quizId: string }) {
@@ -46,43 +46,7 @@ export function PersonalResults({ quizId }: { quizId: string }) {
             <summary>Посмотреть свои ответы</summary>
             <div className={styles.stack}>
               {result.answers.map((answer) => (
-                <article
-                  key={answer.id}
-                  className={styles.reviewCard}
-                  data-verdict={answer.is_correct ? 'correct' : 'incorrect'}
-                >
-                  <span className={styles.badge}>
-                    {answer.is_correct ? 'Засчитан' : 'Не засчитан'}
-                  </span>
-                  <h3>
-                    {answer.question.order_number}. {answer.question.question_text}
-                  </h3>
-                  {answer.question.media && <Media asset={answer.question.media} />}
-                  {!!answer.question.options?.length && (
-                    <ol>
-                      {answer.question.options.map((option, index) => (
-                        <li key={index}>
-                          {'АБВГДЕЖЗИКЛ'[index]}. {option}
-                        </li>
-                      ))}
-                    </ol>
-                  )}
-                  <dl className={styles.answerPair}>
-                    <div>
-                      <dt>Ваш ответ</dt>
-                      <dd>{answer.answer_text || 'Ответ не дан'}</dd>
-                    </div>
-                    <div>
-                      <dt>Правильный ответ</dt>
-                      <dd>{answer.question.correct_answer}</dd>
-                    </div>
-                  </dl>
-                  {answer.question.answer_media && (
-                    <Media asset={answer.question.answer_media} context="answer" />
-                  )}
-                  {answer.question.explanation && <p>{answer.question.explanation}</p>}
-                  {answer.points_awarded !== undefined && <p>Баллы: {answer.points_awarded}</p>}
-                </article>
+                <AnswerReviewCard key={answer.id} answer={answer} />
               ))}
             </div>
           </details>

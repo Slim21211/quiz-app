@@ -259,6 +259,7 @@ async function mockApp(page: Page, options: MockOptions = {}) {
       };
     if (action === 'questions') body = roundQuestions;
     if (action === 'review') body = [];
+    if (action === 'appeals') body = [];
     if (action === 'round-play') {
       const command: RoundCommand = request.postDataJSON();
       commands.push(command);
@@ -730,7 +731,7 @@ test('the question editor submits all 36 allowed actor formulations', async ({ p
     .getByLabel('Допустимые формулировки, каждая с новой строки', { exact: true })
     .fill(actorAnswers.join('\n'));
   await expect(page.getByText('Формулировок: 36 из 100.', { exact: false })).toBeVisible();
-  await page.getByLabel('Проверять точное совпадение автоматически', { exact: true }).check();
+  await page.getByLabel('Проверять ответ автоматически', { exact: true }).check();
   const saving = page.waitForRequest(
     (request) =>
       new URL(request.url()).searchParams.get('action') === 'question' &&
@@ -1192,4 +1193,209 @@ test('a hidden page does not automatically start after its files finish loading'
     page.getByRole('heading', { name: 'Какая фигура изображена справа?' }),
   ).toBeVisible();
   expect(downloads).toBe(2);
+});
+
+async function mockRoundReviews(page: Page) {
+  await mockApp(page, { admin: true, published: true });
+  const nextId = '00000000-0000-4000-8000-000000000090';
+  let roundIndex = 0;
+  let started = false;
+  let awaitingReview = false;
+  let completed = false;
+  let draft: AnswerDraft = {};
+  let appealed = false;
+  let accepted = false;
+  const operations: RoundCommand[] = [];
+  const activeRound = () => ({
+    ...round,
+    id: roundIndex === 0 ? roundId : nextId,
+    name: roundIndex === 0 ? 'Разминка' : 'Финал',
+    order_number: roundIndex + 1,
+  });
+  await page.route('**/api/quiz?**', async (route) => {
+    const action = new URL(route.request().url()).searchParams.get('action');
+    let body: unknown;
+    if (action === 'round-play') {
+      const command: RoundCommand = route.request().postDataJSON();
+      operations.push(command);
+      if (command.operation === 'start') started = true;
+      if (command.operation === 'save' || command.operation === 'submit')
+        draft = command.answers || {};
+      if (command.operation === 'submit' || command.operation === 'exit') {
+        started = false;
+        awaitingReview = true;
+      }
+      if (command.operation === 'acknowledge') {
+        expect(command.round_id).toBe(activeRound().id);
+        awaitingReview = false;
+        if (roundIndex === 0) {
+          roundIndex = 1;
+          draft = {};
+        } else completed = true;
+      }
+      body = {
+        server_time: new Date().toISOString(),
+        completed: completed || (awaitingReview && roundIndex === 1),
+        review_round: awaitingReview ? activeRound() : null,
+        round:
+          completed || (awaitingReview && roundIndex === 1)
+            ? null
+            : awaitingReview
+              ? { ...round, id: nextId, name: 'Финал', order_number: 2 }
+              : activeRound(),
+        attempt: started
+          ? {
+              id: `attempt-${roundIndex}`,
+              deadline: new Date(Date.now() + 300000).toISOString(),
+              draft,
+              revision: 0,
+            }
+          : null,
+        questions: started
+          ? questions.map(
+              ({
+                correct_answer: _correct,
+                accepted_answers: _aliases,
+                answer_media_id: _private,
+                explanation: _explanation,
+                ...question
+              }) => question,
+            )
+          : [],
+      };
+    } else if (action === 'round-media') {
+      body = { round_id: activeRound().id, media: [] };
+    } else if (action === 'round-result') {
+      body = {
+        status: 'ready',
+        round: activeRound(),
+        summary: { correct_count: accepted ? 2 : 1, total_count: 2, score: accepted ? 3 : 1 },
+        overall: {
+          correct_count: roundIndex * 2 + (accepted ? 2 : 1),
+          total_count: (roundIndex + 1) * 2,
+          score: roundIndex * 3 + (accepted ? 3 : 1),
+        },
+        answers: questions.map((question, index) => ({
+          id: question.id,
+          answer_text: draft[question.id]?.text || (index === 0 ? 'А' : 'Другой ответ'),
+          is_correct: index === 0 || accepted,
+          points_awarded: index === 0 ? 1 : accepted ? 2 : 0,
+          check_method: index === 0 ? 'normalized' : 'unmatched',
+          question,
+          appeal:
+            index === 1 && appealed
+              ? {
+                  id: secondId,
+                  status: accepted ? 'accepted' : 'pending',
+                  reason: 'Опечатка в фамилии',
+                  decision_note: accepted ? 'Уточнение принято' : '',
+                }
+              : null,
+        })),
+      };
+    } else if (action === 'answer-appeal') {
+      const incoming: { answer_id: string; reason: string } = route.request().postDataJSON();
+      expect(incoming.answer_id).toBe(secondId);
+      appealed = true;
+      body = { id: secondId, status: 'pending', reason: incoming.reason, decision_note: '' };
+    } else if (action === 'appeals') {
+      body =
+        appealed && !accepted
+          ? [
+              {
+                id: secondId,
+                status: 'pending',
+                reason: 'Опечатка в фамилии',
+                decision_note: '',
+                created_at: new Date().toISOString(),
+                answer: {
+                  id: secondId,
+                  answer_text: 'Другой ответ',
+                  is_correct: false,
+                  participant: { participant_number: 'Игрок' },
+                  question: { ...questions[1], quiz_id: quizId },
+                },
+              },
+            ]
+          : [];
+    } else if (action === 'resolve-appeal') {
+      const incoming: { accept: boolean } = route.request().postDataJSON();
+      expect(incoming.accept).toBe(true);
+      accepted = true;
+      body = { success: true };
+    } else if (action === 'review-count') body = { count: appealed && !accepted ? 1 : 0 };
+    else {
+      await route.fallback();
+      return;
+    }
+    await route.fulfill({ json: body });
+  });
+  return operations;
+}
+
+test('each submitted round shows private verdicts and round/cumulative scores before continuing', async ({
+  page,
+}, testInfo) => {
+  const operations = await mockRoundReviews(page);
+  await startRound(page);
+  await page.getByRole('textbox', { name: 'Вопрос 1: Ответ' }).fill('А');
+  await openReview(page);
+  await page.getByRole('button', { name: 'Отправить ответы', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Отправить ответы?' })
+    .getByRole('button', { name: 'Отправить', exact: true })
+    .click();
+  await expect(page.getByRole('heading', { name: 'Разминка: разбор' })).toBeVisible();
+  await expect(page.getByText('Правильно', { exact: true })).toBeVisible();
+  await expect(page.getByText('Неправильно', { exact: true })).toBeVisible();
+  await expect(page.getByText('1 / 2', { exact: true })).toHaveCount(2);
+  await expect(page.getByRole('button', { name: 'Следующий раунд', exact: true })).toBeInViewport();
+  await page.screenshot({ path: `/private/tmp/quiz-round-result-${testInfo.project.name}.png` });
+  await expect(page.getByRole('button', { name: 'Начать раунд', exact: true })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Разминка: разбор' })).toBeVisible();
+  await expect(page.getByRole('timer')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Следующий раунд', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Финал', exact: true })).toBeVisible();
+  expect(operations.some((command) => command.operation === 'acknowledge')).toBe(true);
+  await page.getByRole('button', { name: 'Начать раунд', exact: true }).click();
+  await openReview(page);
+  await page.getByRole('button', { name: 'Отправить ответы', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Отправить ответы?' })
+    .getByRole('button', { name: 'Отправить', exact: true })
+    .click();
+  await expect(page.getByRole('heading', { name: 'Финал: разбор' })).toBeVisible();
+  await expect(page.getByText('3 / 4', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'К итогам квиза', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Квиз завершён', exact: true })).toBeVisible();
+});
+
+test('appeal is sent, reviewed by the organizer and updates the participant score', async ({
+  page,
+}) => {
+  await mockRoundReviews(page);
+  await startRound(page);
+  await openReview(page);
+  await page.getByRole('button', { name: 'Отправить ответы', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Отправить ответы?' })
+    .getByRole('button', { name: 'Отправить', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Не согласен с проверкой', exact: true }).click();
+  await page.getByLabel('Комментарий к обращению (необязательно)').fill('Опечатка в фамилии');
+  await page.getByRole('button', { name: 'Отправить обращение', exact: true }).click();
+  await expect(page.getByText('Обращение на рассмотрении', { exact: true })).toBeVisible();
+  await page.goto('/admin/check');
+  await expect(page.getByRole('heading', { name: 'Обращения · 1' })).toBeVisible();
+  await page.getByLabel('Комментарий к решению').fill('Уточнение принято');
+  await page.getByRole('button', { name: 'Принять ответ', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Обращения · 1' })).toHaveCount(0);
+  await page.goto('/quiz/test');
+  await expect(page.getByText('Обращение принято', { exact: true })).toBeVisible();
+  await expect(page.getByText('2 / 2', { exact: true })).toHaveCount(2);
+  await expect(page.getByText('Правильно', { exact: true })).toHaveCount(2);
+  const badge = page.getByText('Правильно', { exact: true }).first();
+  await expect(badge).toHaveCSS('color', 'rgb(123, 220, 162)');
+  await expect(badge.locator('xpath=..')).toHaveCSS('border-left-color', 'rgb(123, 220, 162)');
 });

@@ -12,6 +12,11 @@ export function answerHint(answer: string, expected: string): string | null {
   const normalized = normalizeAnswer(answer);
   const normalizedExpected = normalizeAnswer(expected);
   if (!normalized || !normalizedExpected) return null;
+  const numbers = (value: string): string =>
+    (value.match(/[+−–—-]?[0-9]+(?:[.,][0-9]+)?/g) || [])
+      .map((token) => token.replace(/[−–—]/g, '-').replace(',', '.'))
+      .join('|');
+  if (numbers(answer) !== numbers(expected)) return null;
   if (normalized === normalizedExpected)
     return 'Совпадает после нормализации регистра, пробелов, знаков препинания и е/ё.';
   const answerWords = normalized.split(' ').sort().join(' ');

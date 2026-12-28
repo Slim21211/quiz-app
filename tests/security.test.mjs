@@ -53,6 +53,8 @@ test('comparison normalizes punctuation, spaces and е/ё without deciding synon
   assert.equal(answerHint('Новогодняя игрушка на елку', 'Елочные шары'), null);
   assert.equal(answerHint('', ''), null);
   assert.equal(answerHint('15', '1.5'), null);
+  assert.equal(answerHint('-5', '5'), null);
+  assert.equal(answerHint('3,14', '314'), null);
 });
 test('deadline calculation handles throttled clocks and never returns negative seconds', () => {
   assert.equal(remainingSeconds(60000, 0), 60);

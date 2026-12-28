@@ -64,7 +64,11 @@ test('media preparation uses the authenticated owner and only the eligible round
   assert.equal(response.body.questions, undefined);
 });
 
-for (const state of [{ completed: true }, { completed: false, round: { id: quizId } }]) {
+for (const state of [
+  { completed: false, round: { id: roundId }, review_round: { id: quizId } },
+  { completed: true },
+  { completed: false, round: { id: quizId } },
+]) {
   test(`preparation refuses a completed or different round (${JSON.stringify(state)})`, async (context) => {
     mockDatabase(context, (url) => {
       assert.ok(url.pathname.endsWith('/round_turn'));

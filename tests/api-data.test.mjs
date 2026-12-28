@@ -102,6 +102,8 @@ test('review count uses exact HEAD count without downloading answers', async (co
     context,
     (url, options) => {
       assert.equal(options.method, 'HEAD');
+      if (url.pathname.endsWith('/answer_appeals'))
+        return new Response(null, { headers: { 'Content-Range': '0-0/2' } });
       assert.equal(url.searchParams.get('is_correct'), 'is.null');
       return new Response(null, { headers: { 'Content-Range': '0-0/1234' } });
     },
@@ -109,7 +111,7 @@ test('review count uses exact HEAD count without downloading answers', async (co
   );
   const response = responseMock();
   await handler(request('review-count'), response);
-  assert.equal(response.body.count, 1234);
+  assert.equal(response.body.count, 1236);
 });
 
 test('media uploads use private random paths and reject mismatched metadata', async (context) => {

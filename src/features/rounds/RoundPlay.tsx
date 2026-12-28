@@ -3,6 +3,7 @@ import { useEffect, useState, useRef } from 'react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { AnswerSheet } from './AnswerSheet';
 import { RoundControls } from './RoundControls';
+import { RoundResults } from './RoundResults';
 import { RoundReview } from './RoundReview';
 import { QuestionMedia } from './QuestionMedia';
 import { Link, useParams } from 'react-router-dom';
@@ -70,6 +71,21 @@ function ActiveRound({ quizId }: { quizId: string }) {
             : undefined
         }
       />
+    );
+  if (state.review_round)
+    return (
+      <>
+        {session.error && <Feedback error message={session.error} />}
+        <RoundResults
+          quizId={quizId}
+          roundId={state.review_round.id}
+          last={state.completed}
+          saving={session.saving}
+          onContinue={() => {
+            void session.command('acknowledge');
+          }}
+        />
+      </>
     );
   if (state.completed)
     return (

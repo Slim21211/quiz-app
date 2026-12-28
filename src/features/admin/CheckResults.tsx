@@ -1,3 +1,5 @@
+import { Appeals } from './Appeals';
+import { VerdictBadge } from '@/components/VerdictBadge';
 import { useState } from 'react';
 import {
   useGetQuizzesQuery,
@@ -64,6 +66,7 @@ export function CheckResults() {
               }}
             />
           </section>
+          <Appeals quizId={quizId} />
           {checking.error && <Feedback error message={errorMessage(checking.error)} />}
           {error ? (
             <Feedback error message={errorMessage(error)} retry={refetch} />
@@ -136,13 +139,7 @@ export function CheckResults() {
                             : 'incorrect'
                       }
                     >
-                      <span className={styles.badge}>
-                        {answer.is_correct === null
-                          ? 'Ожидает проверки'
-                          : answer.is_correct
-                            ? 'Засчитан'
-                            : 'Не засчитан'}
-                      </span>
+                      <VerdictBadge correct={answer.is_correct} />
                       <h3>
                         {answer.question.order_number}. {answer.question.question_text}
                       </h3>

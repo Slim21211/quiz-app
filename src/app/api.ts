@@ -1,5 +1,8 @@
 import type { BaseQueryFn, FetchArgs, FetchBaseQueryError } from '@reduxjs/toolkit/query/react';
 import type {
+  RoundResult,
+  AnswerAppeal,
+  PendingAppeal,
   Quiz,
   Question,
   ParticipantWithAnswers,
@@ -81,6 +84,23 @@ export const api = createApi({
       query: (quizId) => `?action=my-review&quizId=${encodeURIComponent(quizId)}`,
       providesTags: ['Answer', 'Progress'],
     }),
+    getRoundResult: builder.query<RoundResult, { quizId: string; roundId: string }>({
+      query: ({ quizId, roundId }) =>
+        `?action=round-result&quizId=${encodeURIComponent(quizId)}&roundId=${encodeURIComponent(roundId)}`,
+      providesTags: ['Answer', 'Progress'],
+    }),
+    submitAppeal: builder.mutation<AnswerAppeal, { answer_id: string; reason: string }>({
+      query: (body) => ({ url: '?action=answer-appeal', method: 'POST', body }),
+      invalidatesTags: ['Answer', 'ReviewCount'],
+    }),
+    getAppeals: builder.query<PendingAppeal[], string>({
+      query: (quizId) => `?action=appeals&quizId=${encodeURIComponent(quizId)}`,
+      providesTags: ['Answer', 'ReviewCount'],
+    }),
+    resolveAppeal: builder.mutation<void, { id: string; accept: boolean; note: string }>({
+      query: (body) => ({ url: '?action=resolve-appeal', method: 'POST', body }),
+      invalidatesTags: ['Answer', 'Progress', 'ReviewCount'],
+    }),
     getReviewCount: builder.query<{ count: number }, void>({
       query: () => '?action=review-count',
       providesTags: ['ReviewCount', 'Session'],
@@ -126,6 +146,10 @@ export const {
   useGetQuizzesQuery,
   useGetMyProgressQuery,
   useGetMyReviewQuery,
+  useGetRoundResultQuery,
+  useSubmitAppealMutation,
+  useGetAppealsQuery,
+  useResolveAppealMutation,
   useGetReviewCountQuery,
   useCreateQuizMutation,
   useUpdateQuizMutation,

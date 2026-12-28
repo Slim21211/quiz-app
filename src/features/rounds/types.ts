@@ -27,13 +27,14 @@ export interface RoundState {
   server_time: string;
   completed: boolean;
   round: QuizRound | null;
+  review_round?: QuizRound | null;
   attempt: { id: string; deadline: string; draft: AnswerDraft; revision: number } | null;
   questions: RoundQuestion[];
 }
 export interface RoundCommand {
   quiz_id: string;
   visit_id: string;
-  operation: 'enter' | 'start' | 'save' | 'submit' | 'exit' | 'state';
+  operation: 'enter' | 'start' | 'save' | 'submit' | 'exit' | 'state' | 'acknowledge';
   round_id?: string;
   answers?: AnswerDraft;
   revision?: number;

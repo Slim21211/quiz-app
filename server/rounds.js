@@ -45,7 +45,9 @@ export async function roundRoutes(action, request, response, database, checked, 
   if (action === 'round-play') {
     if (!user) throw new HttpError(401, 'Войдите через ВК, чтобы участвовать.');
     const body = request.body;
-    if (!['enter', 'start', 'save', 'submit', 'exit', 'state'].includes(body.operation))
+    if (
+      !['enter', 'start', 'save', 'submit', 'exit', 'state', 'acknowledge'].includes(body.operation)
+    )
       throw new HttpError(400, 'Неизвестное действие раунда.');
     if (
       body.answers !== undefined &&
@@ -107,7 +109,7 @@ export async function roundRoutes(action, request, response, database, checked, 
       }),
     );
     const roundId = uuidField(body.round_id);
-    if (state.completed || !state.round || state.round.id !== roundId)
+    if (state.completed || state.review_round || !state.round || state.round.id !== roundId)
       throw new HttpError(409, 'Раунд изменился. Откройте квиз заново.');
     const questions = checked(
       await database

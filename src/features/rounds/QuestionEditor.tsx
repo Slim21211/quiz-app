@@ -51,7 +51,7 @@ export function QuestionEditor({
   const [options, setOptions] = useState(question?.options.join('\n') || '');
   const [labels, setLabels] = useState(question?.field_labels.join('\n') || '');
   const [aliases, setAliases] = useState(question?.accepted_answers.join('\n') || '');
-  const [automatic, setAutomatic] = useState(question?.auto_check || false);
+  const [automatic, setAutomatic] = useState(question?.auto_check ?? true);
   const [bonus, setBonus] = useState(question?.is_bonus || false);
   const [points, setPoints] = useState(question?.points || 1);
   const [explanation, setExplanation] = useState(question?.explanation || '');
@@ -298,9 +298,13 @@ export function QuestionEditor({
           checked={automatic}
           onChange={(event) => setAutomatic(event.target.checked)}
         />{' '}
-        <span id={`${formId}-auto_check-label`}>Проверять точное совпадение автоматически</span>
+        <span id={`${formId}-auto_check-label`}>Проверять ответ автоматически</span>
         <FieldError id={errorId('auto_check')} message={fieldErrors.auto_check} />
       </label>
+      <small>
+        Автопроверка учитывает регистр, пунктуацию, е/ё и одну опечатку в слове от пяти букв.
+        Порядок слов и числа должны совпадать. Синонимы указывайте в допустимых формулировках.
+      </small>
       <small>
         Без учёта регистра, «е/ё» и повторных пробелов. Синонимы добавляются выше; для смысловой
         проверки оставьте ручную.
