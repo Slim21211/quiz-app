@@ -72,7 +72,7 @@ function ActiveRound({ quizId }: { quizId: string }) {
         }
       />
     );
-  if (state.review_round)
+  if (state.review_round?.id)
     return (
       <>
         {session.error && <Feedback error message={session.error} />}

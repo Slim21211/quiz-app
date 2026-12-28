@@ -71,6 +71,8 @@ interface MockOptions {
   answerMedia?: boolean;
   questionMedia?: boolean;
   mediaKinds?: string[];
+  emptyReviewRound?: boolean;
+  joined?: boolean;
 }
 async function mockApp(page: Page, options: MockOptions = {}) {
   const commands: RoundCommand[] = [];
@@ -211,7 +213,18 @@ async function mockApp(page: Page, options: MockOptions = {}) {
               completed: true,
             },
           ]
-        : [];
+        : options.joined
+          ? [
+              {
+                quiz_id: quizId,
+                correct_count: null,
+                answered_count: 0,
+                pending_count: 0,
+                total_count: 2,
+                completed: false,
+              },
+            ]
+          : [];
     if (action === 'my-review')
       body = options.reviewed
         ? {
@@ -277,6 +290,17 @@ async function mockApp(page: Page, options: MockOptions = {}) {
       body = {
         server_time: new Date().toISOString(),
         completed: finished,
+        review_round: options.emptyReviewRound
+          ? {
+              id: null,
+              quiz_id: null,
+              name: null,
+              instructions: null,
+              order_number: null,
+              duration_seconds: null,
+              stake_mode: null,
+            }
+          : null,
         round: finished ? null : currentRound,
         attempt:
           started && !finished
@@ -460,7 +484,7 @@ test('administrator sees pending count, rounds and the new question editor', asy
 });
 
 test('VK callback exchanges once with PKCE and returns to the chosen quiz', async ({ page }) => {
-  await mockApp(page, { anonymous: true });
+  const commands = await mockApp(page, { anonymous: true, emptyReviewRound: true });
   const verifier = 'v'.repeat(64);
   await page.addInitScript(
     ({ loginVerifier }) =>
@@ -499,6 +523,9 @@ test('VK callback exchanges once with PKCE and returns to the chosen quiz', asyn
   await expect(page.getByRole('button', { name: 'Начать раунд', exact: true })).toBeVisible();
   expect(exchanges).toBe(1);
   await expect(page).toHaveURL(/\/quiz\/test$/);
+  await page.getByRole('button', { name: 'Начать раунд', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Первый вопрос', exact: true })).toBeVisible();
+  expect(commands.filter((command) => command.operation === 'start')).toHaveLength(1);
   expect(
     await page.evaluate(() =>
       Object.values(localStorage).some((value) =>
@@ -1398,4 +1425,26 @@ test('appeal is sent, reviewed by the organizer and updates the participant scor
   const badge = page.getByText('Правильно', { exact: true }).first();
   await expect(badge).toHaveCSS('color', 'rgb(123, 220, 162)');
   await expect(badge.locator('xpath=..')).toHaveCSS('border-left-color', 'rgb(123, 220, 162)');
+});
+
+test('continuing a joined quiz ignores an absent composite review and starts the first question', async ({
+  page,
+}) => {
+  const commands = await mockApp(page, { joined: true, emptyReviewRound: true });
+  const invalidReviewRequests: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.searchParams.get('action') === 'round-result')
+      invalidReviewRequests.push(request.url());
+  });
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Продолжить', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Начать раунд', exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Начать раунд', exact: true })).toBeVisible();
+  expect(commands.filter((command) => command.operation === 'start')).toHaveLength(0);
+  await page.getByRole('button', { name: 'Начать раунд', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Первый вопрос', exact: true })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(invalidReviewRequests).toEqual([]);
 });

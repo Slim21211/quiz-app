@@ -41,6 +41,15 @@ export function questionFields(body) {
   };
 }
 
+function normalizeRoundState(state) {
+  // PostgreSQL may serialize an absent composite row as an object of null fields.
+  return {
+    ...state,
+    round: state.round?.id ? state.round : null,
+    review_round: state.review_round?.id ? state.review_round : null,
+  };
+}
+
 export async function roundRoutes(action, request, response, database, checked, user) {
   if (action === 'round-play') {
     if (!user) throw new HttpError(401, 'Войдите через ВК, чтобы участвовать.');
@@ -68,17 +77,19 @@ export async function roundRoutes(action, request, response, database, checked, 
         }))
     )
       throw new HttpError(400, 'Проверьте ответы и ставки в бланке.');
-    const state = checked(
-      await database.rpc('round_turn', {
-        p_user_id: user.id,
-        p_quiz_id: uuidField(body.quiz_id),
-        p_visit_id: uuidField(body.visit_id),
-        p_action: body.operation,
-        p_round_id: body.round_id ? uuidField(body.round_id) : null,
-        p_answers: body.answers || {},
-        p_revision: integerField(body.revision ?? 0, 0, 2147483647),
-        p_name: user.display_name,
-      }),
+    const state = normalizeRoundState(
+      checked(
+        await database.rpc('round_turn', {
+          p_user_id: user.id,
+          p_quiz_id: uuidField(body.quiz_id),
+          p_visit_id: uuidField(body.visit_id),
+          p_action: body.operation,
+          p_round_id: body.round_id ? uuidField(body.round_id) : null,
+          p_answers: body.answers || {},
+          p_revision: integerField(body.revision ?? 0, 0, 2147483647),
+          p_name: user.display_name,
+        }),
+      ),
     );
     const media =
       body.operation === 'save' || (body.operation === 'start' && body.media_prepared === true)
@@ -100,13 +111,15 @@ export async function roundRoutes(action, request, response, database, checked, 
   if (action === 'round-media') {
     if (!user) throw new HttpError(401, 'Войдите через ВК, чтобы участвовать.');
     const body = request.body;
-    const state = checked(
-      await database.rpc('round_turn', {
-        p_user_id: user.id,
-        p_quiz_id: uuidField(body.quiz_id),
-        p_visit_id: uuidField(body.visit_id),
-        p_action: 'state',
-      }),
+    const state = normalizeRoundState(
+      checked(
+        await database.rpc('round_turn', {
+          p_user_id: user.id,
+          p_quiz_id: uuidField(body.quiz_id),
+          p_visit_id: uuidField(body.visit_id),
+          p_action: 'state',
+        }),
+      ),
     );
     const roundId = uuidField(body.round_id);
     if (state.completed || state.review_round || !state.round || state.round.id !== roundId)
