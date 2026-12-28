@@ -38,7 +38,10 @@ export function useRoundSession(quizId: string) {
   const interrupted = useRef(false);
   const requests = useRef({ sent: 0, applied: 0, pending: 0 });
   const command = useCallback(
-    async function executeCommand(operation: RoundCommand['operation']): Promise<void> {
+    async function executeCommand(
+      operation: RoundCommand['operation'],
+      mediaPrepared = false,
+    ): Promise<void> {
       const current = snapshot.current;
       if (
         operation === 'save' &&
@@ -74,6 +77,7 @@ export function useRoundSession(quizId: string) {
           quiz_id: quizId,
           visit_id: visitId,
           operation,
+          media_prepared: mediaPrepared,
           round_id: current.state?.round?.id,
           answers: current.draft,
           revision: current.revision,
@@ -243,6 +247,7 @@ export function useRoundSession(quizId: string) {
     await command('submit');
   }
   return {
+    visitId,
     state,
     draft,
     error,

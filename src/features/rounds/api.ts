@@ -1,4 +1,11 @@
-import type { QuizRound, RoundState, RoundCommand, MediaAsset, QuestionInput } from './types';
+import type {
+  QuizRound,
+  RoundState,
+  RoundCommand,
+  MediaAsset,
+  QuestionInput,
+  RoundMediaManifest,
+} from './types';
 import { api } from '@/app/api';
 
 export const roundsApi = api.injectEndpoints({
@@ -14,6 +21,12 @@ export const roundsApi = api.injectEndpoints({
     deleteRound: builder.mutation<void, string>({
       query: (id) => ({ url: '?action=round', method: 'DELETE', body: { id } }),
       invalidatesTags: ['Question', 'Quiz'],
+    }),
+    prepareRoundMedia: builder.mutation<
+      RoundMediaManifest,
+      { quiz_id: string; round_id: string; visit_id: string }
+    >({
+      query: (body) => ({ url: '?action=round-media', method: 'POST', body, timeout: 20000 }),
     }),
     roundTurn: builder.mutation<RoundState, RoundCommand>({
       query: (body) => ({
@@ -53,6 +66,7 @@ export const {
   useSaveRoundMutation,
   useDeleteRoundMutation,
   useRoundTurnMutation,
+  usePrepareRoundMediaMutation,
   useResetOwnTestMutation,
   useSaveRoundQuestionMutation,
   useUploadMediaMutation,

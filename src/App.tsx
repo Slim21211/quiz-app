@@ -54,54 +54,60 @@ function Layout() {
             <img className={styles.brandMark} src="/brand.svg" alt="" width="36" height="36" />
             Quizroom
           </Link>
-          <nav className={styles.nav} aria-label="Главная навигация">
-            <NavLink
-              to="/"
-              end
-              className={({ isActive }) =>
-                isActive || (pathname.startsWith('/quiz/') && !showingQuizResults)
-                  ? styles.activeNav
-                  : undefined
-              }
-            >
-              Квизы
-            </NavLink>
-            <NavLink
-              to="/results"
-              className={({ isActive }) =>
-                isActive || showingQuizResults ? styles.activeNav : undefined
-              }
-            >
-              Результаты
-            </NavLink>
-            <NavLink
-              to="/admin"
-              className={({ isActive }) => (isActive ? styles.activeNav : undefined)}
-            >
-              Управление
-              {data?.admin && (
-                <span
-                  className={styles.navCount}
-                  aria-label={
-                    reviewCount.error
-                      ? 'Не удалось обновить число непроверенных ответов'
+          {playingQuiz ? (
+            <Link className={styles.playCatalog} to="/">
+              В каталог
+            </Link>
+          ) : (
+            <nav className={styles.nav} aria-label="Главная навигация">
+              <NavLink
+                to="/"
+                end
+                className={({ isActive }) =>
+                  isActive || (pathname.startsWith('/quiz/') && !showingQuizResults)
+                    ? styles.activeNav
+                    : undefined
+                }
+              >
+                Квизы
+              </NavLink>
+              <NavLink
+                to="/results"
+                className={({ isActive }) =>
+                  isActive || showingQuizResults ? styles.activeNav : undefined
+                }
+              >
+                Результаты
+              </NavLink>
+              <NavLink
+                to="/admin"
+                className={({ isActive }) => (isActive ? styles.activeNav : undefined)}
+              >
+                Управление
+                {data?.admin && (
+                  <span
+                    className={styles.navCount}
+                    aria-label={
+                      reviewCount.error
+                        ? 'Не удалось обновить число непроверенных ответов'
+                        : reviewCount.data
+                          ? `Непроверенных ответов: ${reviewCount.data.count}`
+                          : 'Загружаем число непроверенных ответов'
+                    }
+                  >
+                    {reviewCount.error
+                      ? '?'
                       : reviewCount.data
-                        ? `Непроверенных ответов: ${reviewCount.data.count}`
-                        : 'Загружаем число непроверенных ответов'
-                  }
-                >
-                  {reviewCount.error
-                    ? '?'
-                    : reviewCount.data
-                      ? reviewCount.data.count > 99
-                        ? '99+'
-                        : reviewCount.data.count
-                      : '…'}
-                </span>
-              )}
-            </NavLink>
-          </nav>
-          {data?.user && (
+                        ? reviewCount.data.count > 99
+                          ? '99+'
+                          : reviewCount.data.count
+                        : '…'}
+                  </span>
+                )}
+              </NavLink>
+            </nav>
+          )}
+          {!playingQuiz && data?.user && (
             <button
               className={styles.textButton}
               disabled={isLoading}
@@ -116,7 +122,7 @@ function Layout() {
               Выйти
             </button>
           )}
-          {!data?.user && (
+          {!playingQuiz && !data?.user && (
             <Link className={styles.textButton} to="/login">
               Войти
             </Link>

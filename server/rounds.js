@@ -78,12 +78,52 @@ export async function roundRoutes(action, request, response, database, checked, 
         p_name: user.display_name,
       }),
     );
+    const media =
+      body.operation === 'save' || (body.operation === 'start' && body.media_prepared === true)
+        ? []
+        : await signMediaCollection(
+            database,
+            checked,
+            (state.questions || []).flatMap((question) =>
+              question.media_id ? [question.media_id] : [],
+            ),
+          );
+    const byId = new Map(media.map((asset) => [asset.id, asset]));
     for (const [index, question] of (state.questions || []).entries()) {
       question.order_number = index + 1;
-      if (question.media_id && body.operation !== 'save')
-        question.media = await signMedia(database, checked, question.media_id);
+      if (byId.has(question.media_id)) question.media = byId.get(question.media_id);
     }
     return response.json(state);
+  }
+  if (action === 'round-media') {
+    if (!user) throw new HttpError(401, 'Войдите через ВК, чтобы участвовать.');
+    const body = request.body;
+    const state = checked(
+      await database.rpc('round_turn', {
+        p_user_id: user.id,
+        p_quiz_id: uuidField(body.quiz_id),
+        p_visit_id: uuidField(body.visit_id),
+        p_action: 'state',
+      }),
+    );
+    const roundId = uuidField(body.round_id);
+    if (state.completed || !state.round || state.round.id !== roundId)
+      throw new HttpError(409, 'Раунд изменился. Откройте квиз заново.');
+    const questions = checked(
+      await database
+        .from('questions')
+        .select('media_id')
+        .eq('round_id', roundId)
+        .not('media_id', 'is', null),
+    );
+    return response.json({
+      round_id: roundId,
+      media: await signMediaCollection(
+        database,
+        checked,
+        questions.map((question) => question.media_id),
+      ),
+    });
   }
   if (!user?.is_admin) throw new HttpError(403, 'Доступ только для организатора.');
   const body = request.body || {};
@@ -182,4 +222,36 @@ export async function signMedia(database, checked, identifier) {
     await database.storage.from('quiz-media').createSignedUrl(asset.object_path, 7200),
   );
   return { id: asset.id, url: signed.signedUrl, content_type: asset.content_type };
+}
+
+async function signMediaCollection(database, checked, identifiers) {
+  const unique = [...new Set(identifiers)];
+  if (!unique.length) return [];
+  const assets = checked(
+    await database
+      .from('media_assets')
+      .select('id,object_path,content_type,size_bytes')
+      .in('id', unique)
+      .eq('ready', true),
+  );
+  if (assets.length !== unique.length)
+    throw new HttpError(503, 'Не все файлы раунда готовы. Повторите загрузку.');
+  const signed = checked(
+    await database.storage.from('quiz-media').createSignedUrls(
+      assets.map((asset) => asset.object_path),
+      7200,
+    ),
+  );
+  const byPath = new Map(signed.map((item) => [item.path, item]));
+  return assets.map((asset) => {
+    const item = byPath.get(asset.object_path);
+    if (!item?.signedUrl || item.error)
+      throw new HttpError(503, 'Не удалось подготовить файлы раунда. Повторите загрузку.');
+    return {
+      id: asset.id,
+      url: item.signedUrl,
+      content_type: asset.content_type,
+      size_bytes: asset.size_bytes,
+    };
+  });
 }

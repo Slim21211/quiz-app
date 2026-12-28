@@ -69,6 +69,8 @@ interface MockOptions {
   otherParticipants?: boolean;
   questionFieldError?: boolean;
   answerMedia?: boolean;
+  questionMedia?: boolean;
+  mediaKinds?: string[];
 }
 async function mockApp(page: Page, options: MockOptions = {}) {
   const commands: RoundCommand[] = [];
@@ -84,7 +86,7 @@ async function mockApp(page: Page, options: MockOptions = {}) {
     ...round,
     stake_mode: options.manyQuestions ? 'none' : round.stake_mode,
   };
-  const roundQuestions = options.manyQuestions
+  const baseQuestions = options.manyQuestions
     ? Array.from({ length: 7 }, (_item, index) => ({
         ...questions[0],
         id: `00000000-0000-4000-8000-${String(index + 100).padStart(12, '0')}`,
@@ -97,6 +99,24 @@ async function mockApp(page: Page, options: MockOptions = {}) {
         ),
       }))
     : questions;
+  const roundQuestions = baseQuestions.map((question, index) => ({
+    ...question,
+    ...(options.questionMedia || options.mediaKinds
+      ? {
+          question_text:
+            question.order_number === 1
+              ? 'Какая фигура изображена справа?'
+              : `Вопрос ${question.order_number}`,
+          options: [],
+          media_id: question.id,
+          media: {
+            id: question.id,
+            url: `https://question-media.example.test/${question.id}.svg`,
+            content_type: options.mediaKinds?.[index] || 'image/svg+xml',
+          },
+        }
+      : {}),
+  }));
   await page.route(options.endpoint ? `${options.endpoint}**` : '**/api/quiz?**', async (route) => {
     const request = route.request();
     const action = new URL(request.url()).searchParams.get('action');
@@ -232,6 +252,11 @@ async function mockApp(page: Page, options: MockOptions = {}) {
       };
     if (action === 'review-count') body = { count: 12 };
     if (action === 'rounds') body = [currentRound];
+    if (action === 'round-media')
+      body = {
+        round_id: roundId,
+        media: roundQuestions.flatMap((question) => (question.media ? [question.media] : [])),
+      };
     if (action === 'questions') body = roundQuestions;
     if (action === 'review') body = [];
     if (action === 'round-play') {
@@ -269,8 +294,12 @@ async function mockApp(page: Page, options: MockOptions = {}) {
                   accepted_answers: _aliases,
                   explanation: _explanation,
                   answer_media_id: _answerMedia,
+                  media: preparedMedia,
                   ...question
-                }) => question,
+                }) => ({
+                  ...question,
+                  ...(!command.media_prepared && preparedMedia ? { media: preparedMedia } : {}),
+                }),
               )
             : [],
       };
@@ -281,14 +310,27 @@ async function mockApp(page: Page, options: MockOptions = {}) {
   });
   return commands;
 }
-async function startRound(page: Page) {
+async function startRound(page: Page, heading = 'Первый вопрос') {
   await page.goto('/quiz/test');
   await page.getByRole('button', { name: 'Начать раунд', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Первый вопрос', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
 }
 async function openSheet(page: Page) {
-  if ((page.viewportSize()?.width || 1000) < 701)
-    await page.getByRole('button', { name: 'Бланк ответов', exact: true }).click();
+  await expect(page.getByRole('complementary', { name: 'Бланк ответов' })).toBeVisible();
+}
+async function openReview(page: Page): Promise<void> {
+  await page.getByRole('button', { name: /Все ответы ·/ }).click();
+  await expect(page.getByRole('heading', { name: 'Проверьте ответы', exact: true })).toBeVisible();
+}
+async function selectQuestion(page: Page, index: number): Promise<void> {
+  if ((page.viewportSize()?.width || 1000) > 760) {
+    await page.getByRole('button', { name: `Ответ на вопрос ${index + 1}`, exact: true }).click();
+  } else {
+    await openReview(page);
+    await page
+      .getByRole('button', { name: `Вернуться к вопросу ${index + 1}`, exact: true })
+      .click();
+  }
 }
 
 test('catalog and sticky navigation fit the viewport without Telegram requests', async ({
@@ -319,13 +361,13 @@ test('starting a round reveals questions, never the reference answer', async ({ 
   await expect(page.getByText('Пояснение', { exact: true })).toHaveCount(0);
   expect(commands.map((command) => command.operation)).toContain('start');
 });
-test('mobile sheet starts hidden and collapses after changing question; answers survive', async ({
+test('the current answer is immediately visible and survives question navigation', async ({
   page,
 }) => {
   await mockApp(page);
   await startRound(page);
   const input = page.getByRole('textbox', { name: 'Вопрос 1: Ответ' });
-  if ((page.viewportSize()?.width || 1000) < 701) await expect(input).toBeHidden();
+  await expect(input).toBeVisible();
   await openSheet(page);
   await input.fill('А');
   await page.getByRole('button', { name: 'Следующий вопрос', exact: true }).click();
@@ -340,7 +382,7 @@ test('parts, stakes and Enter are saved to the shared round sheet', async ({ pag
   const commands = await mockApp(page);
   await startRound(page);
   await openSheet(page);
-  await page.getByRole('button', { name: 'Ответ на вопрос 2', exact: true }).click();
+  await selectQuestion(page, 1);
   await page.getByRole('textbox', { name: 'Бонус: Исполнитель' }).fill('Группа');
   await page.getByRole('textbox', { name: 'Бонус: Песня' }).fill('Название');
   await page.getByRole('combobox', { name: 'Ставка', exact: true }).selectOption('2');
@@ -354,7 +396,7 @@ test('parts, stakes and Enter are saved to the shared round sheet', async ({ pag
       ),
     )
     .toBe(true);
-  await page.getByRole('button', { name: 'Ответ на вопрос 1', exact: true }).click();
+  await selectQuestion(page, 0);
   await page.getByRole('textbox', { name: 'Вопрос 1: Ответ' }).fill('Б');
   await page.getByRole('textbox', { name: 'Вопрос 1: Ответ' }).press('Enter');
   await expect(page.getByRole('heading', { name: 'Кто исполнил песню?' })).toBeVisible();
@@ -382,7 +424,7 @@ test('navigation away submits the active round and scrolls the next route to top
 }) => {
   const commands = await mockApp(page);
   await startRound(page);
-  await page.getByRole('link', { name: 'Квизы', exact: true }).click();
+  await page.getByRole('link', { name: 'В каталог', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Выберите квиз' })).toBeVisible();
   await expect.poll(() => commands.some((command) => command.operation === 'exit')).toBe(true);
   expect(await page.evaluate(() => scrollY)).toBe(0);
@@ -500,6 +542,7 @@ test('a delayed draft response cannot reopen a submitted round', async ({ page }
       ),
     )
     .toBe(true);
+  await openReview(page);
   await page.getByRole('button', { name: 'Отправить ответы', exact: true }).click();
   await page
     .getByRole('dialog', { name: 'Отправить ответы?' })
@@ -545,47 +588,43 @@ test('a temporary save failure retries and clears its status without losing the 
   await openSheet(page);
   const input = page.getByRole('textbox', { name: 'Вопрос 1: Ответ' });
   await input.fill('Б');
-  await expect(page.getByText('Не удалось сохранить изменения. Повторяем…')).toBeVisible();
+  await expect(page.getByText('Повторяем сохранение…')).toBeVisible();
   await expect(input).toHaveValue('Б');
-  await expect(page.getByText('Все изменения сохранены')).toBeVisible();
+  await expect(page.getByText('Сохранено')).toBeVisible();
   expect(commands.filter((command) => command.operation === 'save')).toHaveLength(2);
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
-test('fixed play viewport scrolls only long questions and keeps controls still', async ({
+test('fixed play viewport keeps next visible and long question scrolling local', async ({
   page,
-}, testInfo) => {
+}) => {
   await mockApp(page, { manyQuestions: true });
   await startRound(page);
   const controls = page.getByRole('navigation', { name: 'Управление раундом' });
   const before = await controls.boundingBox();
-  const question = page.getByRole('article');
-  await question.evaluate((element) => {
+  const copy = page.getByRole('article').locator('> div').first();
+  await copy.evaluate((element) => {
     element.scrollTop = element.scrollHeight;
   });
   await page.evaluate(() => window.scrollTo(0, 1000));
   expect(await page.evaluate(() => scrollY)).toBe(0);
   expect(await controls.boundingBox()).toEqual(before);
-  await page.screenshot({ path: `/private/tmp/quiz-fixed-${testInfo.project.name}-question.png` });
   await expect(page.getByRole('contentinfo')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Бланк ответов', exact: true }).click();
-  await expect(page.getByRole('textbox', { name: 'Вопрос 1: Ответ' })).toBeFocused();
-  await page.getByRole('button', { name: 'Ответ на вопрос 7', exact: true }).click();
-  const last = page.getByRole('textbox', { name: 'Вопрос 7: Ответ' });
-  await expect(last).toBeFocused();
-  await last.fill('Г');
-  await page.screenshot({ path: `/private/tmp/quiz-fixed-${testInfo.project.name}-sheet.png` });
-  await expect(page.getByRole('textbox')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Отправить ответы', exact: true })).toHaveCount(0);
   await expect(
-    page.getByRole('button', { name: 'Отправить ответы', exact: true }),
+    page.getByRole('button', { name: 'Следующий вопрос', exact: true }),
+  ).toBeInViewport();
+  await selectQuestion(page, 6);
+  const last = page.getByRole('textbox', { name: 'Вопрос 7: Ответ' });
+  await last.fill('Г');
+  await expect(
+    page.getByRole('button', { name: 'Проверить ответы', exact: true }),
   ).toBeInViewport();
   expect(await controls.boundingBox()).toEqual(before);
   await page.getByRole('button', { name: 'Предыдущий вопрос', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Вопрос 6', exact: true })).toBeInViewport();
-  expect(await question.evaluate((element) => element.scrollTop)).toBe(0);
-  await page.getByRole('button', { name: 'Бланк ответов', exact: true }).click();
-  await expect(page.getByRole('textbox', { name: 'Вопрос 6: Ответ' })).toBeFocused();
+  expect(await copy.evaluate((element) => element.scrollTop)).toBe(0);
 });
-test('sending answers uses an accessible custom confirmation and preserves the draft on cancel', async ({
+test('sending is a separate review step and custom confirmation preserves the draft on cancel', async ({
   page,
 }) => {
   const commands = await mockApp(page);
@@ -595,16 +634,21 @@ test('sending answers uses an accessible custom confirmation and preserves the d
     await dialog.dismiss();
   });
   await startRound(page);
-  await openSheet(page);
   const input = page.getByRole('textbox', { name: 'Вопрос 1: Ответ' });
   await input.fill('А');
+  await expect(page.getByRole('button', { name: 'Отправить ответы', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Следующий вопрос', exact: true }).click();
+  await page.getByRole('button', { name: 'Проверить ответы', exact: true }).click();
+  await expect(page.getByText('Без ответа: 1.', { exact: false })).toBeVisible();
   await page.getByRole('button', { name: 'Отправить ответы', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Отправить ответы?' });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Отмена', exact: true }).click();
   await expect(dialog).not.toBeVisible();
+  await page.getByRole('button', { name: 'Вернуться к вопросу 1', exact: true }).click();
   await expect(input).toHaveValue('А');
   expect(commands.some((command) => command.operation === 'submit')).toBe(false);
+  await openReview(page);
   await page.getByRole('button', { name: 'Отправить ответы', exact: true }).click();
   await dialog.getByRole('button', { name: 'Отправить', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Квиз завершён' })).toBeVisible();
@@ -871,9 +915,8 @@ test('answer sheet follows keyboard viewport and restores the normal layout on e
   await mockApp(page);
   await startRound(page);
   await page.getByRole('button', { name: 'Следующий вопрос', exact: true }).click();
-  await page.getByRole('button', { name: 'Бланк ответов', exact: true }).click();
   const firstPart = page.getByRole('textbox', { name: 'Бонус: Исполнитель' });
-  await expect(firstPart).toBeFocused();
+  await firstPart.focus();
   await firstPart.fill('Группа');
   await firstPart.press('Enter');
   await expect(page.getByRole('textbox', { name: 'Бонус: Песня' })).toBeFocused();
@@ -883,19 +926,18 @@ test('answer sheet follows keyboard viewport and restores the normal layout on e
     window.visualViewport.dispatchEvent(new Event('resize'));
   });
   await expect(page.getByRole('navigation', { name: 'Управление раундом' })).toBeInViewport();
-  const send = page.getByRole('button', { name: 'Отправить ответы', exact: true });
+  const send = page.getByRole('button', { name: 'Проверить ответы', exact: true });
   const sendBounds = await send.boundingBox();
   expect(sendBounds).not.toBeNull();
   if (sendBounds) expect(sendBounds.y + sendBounds.height).toBeLessThanOrEqual(390);
   await expect(page.getByRole('textbox', { name: 'Бонус: Песня' })).toBeVisible();
   expect(await page.evaluate(() => scrollY)).toBe(0);
-  await page.getByRole('button', { name: 'Вопросы', exact: false }).click();
   await page.evaluate(() => {
     if (!window.visualViewport) throw new Error('Visual viewport unavailable');
     Object.defineProperty(window.visualViewport, 'height', { configurable: true, value: 844 });
     window.visualViewport.dispatchEvent(new Event('resize'));
   });
-  await page.getByRole('link', { name: 'Квизы', exact: true }).click();
+  await page.getByRole('link', { name: 'В каталог', exact: true }).click();
   await expect(page.getByRole('contentinfo')).toBeVisible();
   await expect(page.locator('[data-play-viewport="true"]')).toHaveCount(0);
 });
@@ -916,4 +958,238 @@ test('small screens and landscape keep the question and dock within the viewport
     true,
   );
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+function questionIllustration(identifier: string): string {
+  const color = identifier.includes('000003') ? '#403963' : '#466451';
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760"><rect width="1200" height="760" fill="#ece9e2"/><rect x="110" y="100" width="980" height="560" rx="8" fill="${color}"/><circle cx="390" cy="380" r="150" fill="#d5c794"/><path d="M670 535V225l240 155z" fill="#b7b4f4"/></svg>`;
+}
+
+test('an Air 13 viewport fits the illustration beside a complete seven-answer sheet', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 650 });
+  await mockApp(page, { manyQuestions: true, questionMedia: true });
+  await page.route('https://question-media.example.test/**', (route) =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body: questionIllustration(route.request().url()),
+    }),
+  );
+  await startRound(page, 'Какая фигура изображена справа?');
+  const image = page.getByRole('img', { name: 'Изображение к вопросу', exact: true });
+  await expect(image).toBeVisible();
+  const article = await page.getByRole('article').boundingBox();
+  const sheet = await page.getByRole('complementary', { name: 'Бланк ответов' }).boundingBox();
+  expect(article).not.toBeNull();
+  expect(sheet).not.toBeNull();
+  if (article && sheet) expect(article.x + article.width).toBeLessThan(sheet.x);
+  for (let number = 1; number <= 7; number += 1)
+    await expect(
+      page.getByRole('textbox', { name: `Вопрос ${number}: Ответ`, exact: true }),
+    ).toBeInViewport();
+  await page.screenshot({ path: '/private/tmp/quiz-redesign-air13.png' });
+  expect(
+    await page
+      .getByRole('complementary', { name: 'Бланк ответов' })
+      .locator('div')
+      .evaluateAll((elements) =>
+        elements
+          .filter((element) => ['auto', 'scroll'].includes(getComputedStyle(element).overflowY))
+          .map((element) => ({ height: element.clientHeight, content: element.scrollHeight }))
+          .filter((element) => element.content > element.height + 1),
+      ),
+  ).toEqual([]);
+  await expect(page.getByRole('button', { name: 'Отправить ответы', exact: true })).toHaveCount(0);
+  await page.screenshot({ path: '/private/tmp/quiz-redesign-air13.png' });
+});
+
+test('phone keeps the illustration, current field and next action visible together', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 660 });
+  await mockApp(page, { manyQuestions: true, questionMedia: true });
+  await page.route('https://question-media.example.test/**', (route) =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body: questionIllustration(route.request().url()),
+    }),
+  );
+  await startRound(page, 'Какая фигура изображена справа?');
+  await expect(page.getByRole('img', { name: 'Изображение к вопросу', exact: true })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Вопрос 1: Ответ' })).toBeInViewport();
+  await expect(
+    page.getByRole('button', { name: 'Следующий вопрос', exact: true }),
+  ).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Отправить ответы', exact: true })).toHaveCount(0);
+  const image = await page
+    .getByRole('img', { name: 'Изображение к вопросу', exact: true })
+    .boundingBox();
+  expect(image).not.toBeNull();
+  if (image) expect(image.height).toBeGreaterThan(180);
+  await page.screenshot({ path: '/private/tmp/quiz-redesign-phone.png' });
+  await page.getByRole('textbox', { name: 'Вопрос 1: Ответ' }).fill('Б');
+  await page.getByRole('button', { name: 'Следующий вопрос', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Вопрос 2', exact: true })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Вопрос 2: Ответ' })).toBeVisible();
+});
+
+test('all round images load before the server timer starts and navigation uses local files', async ({
+  page,
+}) => {
+  const commands = await mockApp(page, { questionMedia: true });
+  let releaseSecond: (() => void) | undefined;
+  const secondReady = new Promise<void>((resolve) => {
+    releaseSecond = resolve;
+  });
+  let downloads = 0;
+  await page.route('https://question-media.example.test/**', async (route) => {
+    downloads += 1;
+    if (route.request().url().includes(secondId)) await secondReady;
+    await route.fulfill({
+      contentType: 'image/svg+xml',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body: questionIllustration(route.request().url()),
+    });
+  });
+  await page.goto('/quiz/test');
+  await page.getByRole('button', { name: 'Начать раунд', exact: true }).click();
+  await expect(page.getByRole('progressbar', { name: 'Загрузка медиа раунда' })).toBeVisible();
+  await expect.poll(() => downloads).toBe(2);
+  expect(commands.some((command) => command.operation === 'start')).toBe(false);
+  await expect(page.getByRole('timer')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Какая фигура изображена справа?' })).toHaveCount(
+    0,
+  );
+  releaseSecond?.();
+  await expect(
+    page.getByRole('heading', { name: 'Какая фигура изображена справа?' }),
+  ).toBeVisible();
+  await expect(page.getByRole('timer')).toBeVisible();
+  await expect(
+    page.getByRole('img', { name: 'Изображение к вопросу', exact: true }),
+  ).toHaveAttribute('src', /^blob:/);
+  await page.getByRole('button', { name: 'Следующий вопрос', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Вопрос 2', exact: true })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Изображение к вопросу', exact: true })).toBeVisible();
+  expect(downloads).toBe(2);
+});
+
+test('preparation retries only failed files while the timer remains stopped', async ({ page }) => {
+  const commands = await mockApp(page, { questionMedia: true });
+  let firstRequests = 0;
+  let secondRequests = 0;
+  await page.route('https://question-media.example.test/**', async (route) => {
+    if (route.request().url().includes(secondId)) {
+      secondRequests += 1;
+      if (secondRequests === 1) {
+        await route.fulfill({ status: 503, body: '' });
+        return;
+      }
+    } else firstRequests += 1;
+    await route.fulfill({
+      contentType: 'image/svg+xml',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body: questionIllustration(route.request().url()),
+    });
+  });
+  await page.goto('/quiz/test');
+  await page.getByRole('button', { name: 'Начать раунд', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Не удалось загрузить все файлы');
+  expect(commands.some((command) => command.operation === 'start')).toBe(false);
+  await page.getByRole('button', { name: 'Повторить загрузку', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Какая фигура изображена справа?' }),
+  ).toBeVisible();
+  expect(secondRequests).toBe(2);
+  expect(firstRequests).toBeLessThanOrEqual(2);
+});
+
+test('audio and video are fully fetched before start and players use prepared blobs', async ({
+  page,
+}) => {
+  const commands = await mockApp(page, { mediaKinds: ['audio/mpeg', 'video/mp4'] });
+  let downloads = 0;
+  await page.route('https://question-media.example.test/**', async (route) => {
+    downloads += 1;
+    await route.fulfill({
+      contentType: route.request().url().includes(firstId) ? 'audio/mpeg' : 'video/mp4',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body: 'opaque-transport-test-payload',
+    });
+  });
+  await startRound(page, 'Какая фигура изображена справа?');
+  expect(downloads).toBe(2);
+  expect(commands.filter((command) => command.operation === 'start')).toHaveLength(1);
+  await expect(page.locator('audio')).toHaveAttribute('src', /^blob:/);
+  await page.getByRole('button', { name: 'Следующий вопрос', exact: true }).click();
+  await expect(page.locator('video')).toHaveAttribute('src', /^blob:/);
+  expect(downloads).toBe(2);
+});
+
+test('leaving during preparation does not start a timer in the background', async ({ page }) => {
+  const commands = await mockApp(page, { questionMedia: true });
+  let release: (() => void) | undefined;
+  const ready = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('https://question-media.example.test/**', async (route) => {
+    await ready;
+    await route.fulfill({
+      contentType: 'image/svg+xml',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body: questionIllustration(route.request().url()),
+    });
+  });
+  await page.goto('/quiz/test');
+  await page.getByRole('button', { name: 'Начать раунд', exact: true }).click();
+  await expect(page.getByRole('progressbar', { name: 'Загрузка медиа раунда' })).toBeVisible();
+  await page.getByRole('link', { name: 'В каталог', exact: true }).click();
+  release?.();
+  await expect(page.getByRole('heading', { name: 'Выберите квиз' })).toBeVisible();
+  expect(commands.some((command) => command.operation === 'start')).toBe(false);
+});
+
+test('a hidden page does not automatically start after its files finish loading', async ({
+  page,
+}) => {
+  const commands = await mockApp(page, { questionMedia: true });
+  let release: (() => void) | undefined;
+  const ready = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let downloads = 0;
+  await page.route('https://question-media.example.test/**', async (route) => {
+    downloads += 1;
+    await ready;
+    await route.fulfill({
+      contentType: 'image/svg+xml',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body: questionIllustration(route.request().url()),
+    });
+  });
+  await page.goto('/quiz/test');
+  await page.getByRole('button', { name: 'Начать раунд', exact: true }).click();
+  await expect(page.getByRole('progressbar', { name: 'Загрузка медиа раунда' })).toBeVisible();
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  release?.();
+  await expect(page.getByRole('button', { name: 'Начать раунд', exact: true })).toBeEnabled();
+  expect(commands.some((command) => command.operation === 'start')).toBe(false);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'visible',
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.getByRole('button', { name: 'Начать раунд', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Какая фигура изображена справа?' }),
+  ).toBeVisible();
+  expect(downloads).toBe(2);
 });

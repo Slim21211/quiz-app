@@ -37,5 +37,11 @@ export interface RoundCommand {
   round_id?: string;
   answers?: AnswerDraft;
   revision?: number;
+  media_prepared?: boolean;
 }
 export type QuestionInput = Omit<Question, 'id' | 'order_number'>;
+
+export interface RoundMediaManifest {
+  round_id: string;
+  media: (MediaAsset & { size_bytes?: number })[];
+}

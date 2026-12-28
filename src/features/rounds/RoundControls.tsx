@@ -1,75 +1,60 @@
 import styles from './Rounds.module.scss';
 
-interface NavigationProps {
-  index: number;
-  total: number;
-  onChange: (index: number) => void;
-}
-
-function Arrow({ direction }: { direction: 'previous' | 'next' }) {
-  return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d={direction === 'previous' ? 'm15 6-6 6 6 6' : 'm9 6 6 6-6 6'} />
-    </svg>
-  );
-}
-
 export function RoundControls({
   index,
   total,
-  onChange,
-  open,
-  sheetId,
-  onQuestions,
-  onAnswers,
-}: NavigationProps & {
-  open: boolean;
-  sheetId: string;
-  onQuestions: () => void;
-  onAnswers: () => void;
+  onPrevious,
+  onNext,
+}: {
+  index: number;
+  total: number;
+  onPrevious: () => void;
+  onNext: () => void;
 }) {
+  const last = index === total - 1;
   return (
-    <nav className={styles.mobileDock} aria-label="Управление раундом">
+    <nav className={styles.roundControls} aria-label="Управление раундом">
       <button
         type="button"
+        className={styles.previousButton}
         aria-label="Предыдущий вопрос"
         disabled={index === 0}
-        onClick={() => onChange(index - 1)}
+        onClick={onPrevious}
       >
-        <Arrow direction="previous" />
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          aria-hidden="true"
+        >
+          <path d="m15 6-6 6 6 6" />
+        </svg>
+        Назад
       </button>
-      <button type="button" aria-pressed={!open} onClick={onQuestions}>
-        <span>Вопросы</span>
-        <small>
-          {index + 1}/{total}
-        </small>
-      </button>
+      <span className={styles.questionCount}>
+        {index + 1} / {total}
+      </span>
       <button
         type="button"
-        aria-expanded={open}
-        aria-controls={sheetId}
-        aria-pressed={open}
-        onClick={onAnswers}
+        className={styles.nextButton}
+        aria-label={last ? 'Проверить ответы' : 'Следующий вопрос'}
+        onClick={onNext}
       >
-        Бланк ответов
-      </button>
-      <button
-        type="button"
-        aria-label="Следующий вопрос"
-        disabled={index === total - 1}
-        onClick={() => onChange(index + 1)}
-      >
-        <Arrow direction="next" />
+        {last ? 'Проверить ответы' : 'Далее'}
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          aria-hidden="true"
+        >
+          <path d="m9 6 6 6-6 6" />
+        </svg>
       </button>
     </nav>
   );

@@ -107,6 +107,7 @@ const methods = {
   rounds: ['GET'],
   round: ['POST', 'PATCH', 'DELETE'],
   'round-play': ['POST'],
+  'round-media': ['POST'],
   'media-upload': ['POST'],
   'media-confirm': ['POST'],
   'media-preview': ['GET'],
@@ -155,9 +156,15 @@ export default async function handler(request, response) {
       return response.json({ success: true });
     }
     if (
-      ['rounds', 'round', 'round-play', 'media-upload', 'media-confirm', 'media-preview'].includes(
-        action,
-      )
+      [
+        'rounds',
+        'round',
+        'round-play',
+        'round-media',
+        'media-upload',
+        'media-confirm',
+        'media-preview',
+      ].includes(action)
     ) {
       await rateLimit(request, response, 'round', 300, 60, user?.id);
       return await roundRoutes(action, request, response, supabase, checked, user);

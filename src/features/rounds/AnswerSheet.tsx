@@ -1,15 +1,12 @@
 import type { RefObject } from 'react';
 import type { RoundQuestion, AnswerDraft, QuizRound } from './types';
-import common from '@/App.module.scss';
 import styles from './Rounds.module.scss';
 
 type SaveStatus = 'idle' | 'pending' | 'saving' | 'saved' | 'retrying' | 'error';
 interface AnswerSheetProps {
-  id: string;
-  open: boolean;
   sheetRef: RefObject<HTMLElement>;
   currentIndex: number;
-  onSelect: (index: number) => void;
+  onSelect: (index: number, focus?: boolean) => void;
   questions: RoundQuestion[];
   draft: AnswerDraft;
   round: QuizRound;
@@ -18,7 +15,7 @@ interface AnswerSheetProps {
   saveError: string;
   onChange: (questionId: string, text: string, stake: number) => void;
   onNext: () => void;
-  onSend: () => void;
+  onReview: () => void;
   onRetry: () => void;
 }
 
@@ -27,36 +24,65 @@ function AnswerRow({
   answer,
   round,
   disabled,
+  current,
+  onSelect,
   onChange,
+  onNext,
 }: {
   question: RoundQuestion;
   answer: { text: string; stake: number };
   round: QuizRound;
   disabled: boolean;
+  current: boolean;
+  onSelect: (focus?: boolean) => void;
   onChange: AnswerSheetProps['onChange'];
+  onNext: () => void;
 }) {
   const multiple = question.answer_format === 'parts';
   const labels = multiple ? question.field_labels : ['Ответ'];
   const parts = multiple ? answer.text.split(' | ') : [answer.text];
   return (
-    <div className={styles.answerRow}>
-      <strong>{question.is_bonus ? '+' : question.order_number}</strong>
+    <div className={styles.answerRow} data-current={current} data-question-id={question.id}>
+      <button
+        className={styles.answerNumber}
+        type="button"
+        aria-label={`Ответ на вопрос ${question.order_number}`}
+        aria-current={current ? 'true' : undefined}
+        onClick={() => onSelect()}
+      >
+        {question.is_bonus ? '+' : question.order_number}
+      </button>
       <div className={styles.fields}>
         {labels.map((label, index) => (
-          <label
-            className={
-              multiple ? styles.answerField : `${styles.answerField} ${styles.singleField}`
-            }
-            key={label + index}
-          >
-            <span>{label}</span>
+          <label className={styles.answerField} key={label + index}>
+            <span>{multiple ? label : `Ответ на вопрос ${question.order_number}`}</span>
             <input
               aria-label={`${question.is_bonus ? 'Бонус' : `Вопрос ${question.order_number}`}: ${label}`}
               disabled={disabled || question.locked}
               autoComplete="off"
               enterKeyHint="next"
+              placeholder={
+                question.answer_format === 'letter'
+                  ? 'Буква ответа'
+                  : multiple
+                    ? label
+                    : 'Напишите ответ'
+              }
               maxLength={Math.floor(1900 / labels.length)}
               value={parts[index] || ''}
+              onFocus={() => {
+                if (!current) onSelect(false);
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                const inputs = event.currentTarget
+                  .closest('[data-question-id]')
+                  ?.querySelectorAll<HTMLInputElement>('input:not(:disabled)');
+                const nextInput = inputs?.[index + 1];
+                if (nextInput) nextInput.focus({ preventScroll: true });
+                else onNext();
+              }}
               onChange={(event) => {
                 const updated = labels.map((_label, partIndex) =>
                   partIndex === index ? event.target.value : parts[partIndex] || '',
@@ -86,8 +112,6 @@ function AnswerRow({
 }
 
 export function AnswerSheet({
-  id,
-  open,
   sheetRef,
   currentIndex,
   onSelect,
@@ -99,123 +123,74 @@ export function AnswerSheet({
   saveError,
   onChange,
   onNext,
-  onSend,
+  onReview,
   onRetry,
 }: AnswerSheetProps) {
-  const question = questions[currentIndex] || questions[0];
-  const pageSize = 8;
+  const answered = questions.filter((question) => draft[question.id]?.text.trim()).length;
+  const pageSize = questions.some((question) => question.answer_format === 'parts') ? 4 : 7;
   const pageStart = Math.floor(currentIndex / pageSize) * pageSize;
   const messages: Record<SaveStatus, string> = {
-    idle: 'Ответы сохраняются автоматически',
-    pending: 'Есть несохранённые изменения',
-    saving: 'Сохраняем изменения…',
-    saved: 'Все изменения сохранены',
-    retrying: 'Не удалось сохранить изменения. Повторяем…',
-    error: saveError || 'Не удалось сохранить изменения.',
+    idle: 'Автосохранение включено',
+    pending: 'Сохраняем…',
+    saving: 'Сохраняем…',
+    saved: 'Сохранено',
+    retrying: 'Повторяем сохранение…',
+    error: saveError || 'Ответ пока не сохранён',
   };
   return (
-    <aside
-      ref={sheetRef}
-      id={id}
-      className={styles.sheet}
-      data-open={open}
-      aria-label="Бланк ответов"
-    >
+    <aside ref={sheetRef} className={styles.sheet} aria-label="Бланк ответов">
       <div className={styles.sheetHeading}>
-        <h2>Бланк ответов</h2>
-        <div
-          className={styles.saveStatus}
-          data-error={saveStatus === 'retrying' || saveStatus === 'error'}
-          role={saveStatus === 'error' ? 'alert' : 'status'}
-        >
-          <span>{messages[saveStatus]}</span>
-          {(saveStatus === 'retrying' || saveStatus === 'error') && (
-            <button type="button" className={common.textButton} onClick={onRetry}>
-              Повторить
-            </button>
-          )}
-        </div>
+        <h2>
+          <span className={styles.desktopLabel}>Бланк раунда</span>
+          <span className={styles.mobileLabel}>Ваш ответ</span>
+        </h2>
+        <button type="button" className={styles.reviewLink} onClick={onReview}>
+          Все ответы · {answered}/{questions.length}
+        </button>
       </div>
-      <nav className={styles.answerNumbers} aria-label="Ответы по номерам">
-        {pageStart > 0 && (
-          <button
-            type="button"
-            aria-label="Предыдущие номера ответов"
-            onClick={() => onSelect(pageStart - 1)}
-          >
-            Назад
-          </button>
-        )}
-        {questions.slice(pageStart, pageStart + pageSize).map((item, index) => {
-          const answerIndex = pageStart + index;
-          return (
-            <button
-              type="button"
-              key={item.id}
-              aria-label={`Ответ на вопрос ${answerIndex + 1}`}
-              aria-current={answerIndex === currentIndex ? 'true' : undefined}
-              data-filled={Boolean(draft[item.id]?.text.trim())}
-              onClick={() => onSelect(answerIndex)}
-            >
-              {item.is_bonus ? '+' : answerIndex + 1}
-            </button>
-          );
-        })}
-        {pageStart + pageSize < questions.length && (
-          <button
-            type="button"
-            aria-label="Следующие номера ответов"
-            onClick={() => onSelect(pageStart + pageSize)}
-          >
-            Далее
-          </button>
-        )}
-      </nav>
-      <div className={styles.sheetContent}>
-        <form
-          className={styles.sheetForm}
-          onKeyDown={(event) => {
-            if (
-              event.key !== 'Enter' ||
-              !(event.target instanceof HTMLInputElement) ||
-              event.nativeEvent.isComposing
-            )
-              return;
-            event.preventDefault();
-            const inputs = Array.from(
-              event.currentTarget.querySelectorAll<HTMLInputElement>('input:not(:disabled)'),
-            );
-            const inputIndex = inputs.indexOf(event.target);
-            const nextInput = inputs[inputIndex + 1];
-            if (nextInput) nextInput.focus({ preventScroll: true });
-            else onNext();
-          }}
-          onSubmit={(event) => {
-            event.preventDefault();
-            onNext();
-          }}
-        >
+      <div className={styles.answerList}>
+        {questions.slice(pageStart, pageStart + pageSize).map((question, index) => (
           <AnswerRow
             key={question.id}
             question={question}
             round={round}
+            current={pageStart + index === currentIndex}
             answer={draft[question.id] || { text: '', stake: 0 }}
             disabled={disabled}
+            onSelect={(focus) => onSelect(pageStart + index, focus)}
             onChange={onChange}
+            onNext={onNext}
           />
-          <button type="submit" className={styles.enterButton} tabIndex={-1} aria-hidden="true">
-            Следующий вопрос
-          </button>
-        </form>
+        ))}
       </div>
-      <div className={styles.sheetFooter}>
-        <small>
-          Заполнено: {questions.filter((item) => draft[item.id]?.text.trim()).length} из{' '}
-          {questions.length}
-        </small>
-        <button type="button" className={common.primary} disabled={disabled} onClick={onSend}>
-          Отправить ответы
-        </button>
+      {questions.length > pageSize && (
+        <nav className={styles.sheetPages} aria-label="Страницы бланка">
+          <button type="button" disabled={pageStart === 0} onClick={() => onSelect(pageStart - 1)}>
+            Назад
+          </button>
+          <span>
+            {pageStart + 1}–{Math.min(pageStart + pageSize, questions.length)} из {questions.length}
+          </span>
+          <button
+            type="button"
+            disabled={pageStart + pageSize >= questions.length}
+            onClick={() => onSelect(pageStart + pageSize)}
+          >
+            Далее
+          </button>
+        </nav>
+      )}
+      <div
+        className={styles.saveStatus}
+        data-error={saveStatus === 'retrying' || saveStatus === 'error'}
+        role={saveStatus === 'error' ? 'alert' : 'status'}
+      >
+        <span>{messages[saveStatus]}</span>
+        {(saveStatus === 'retrying' || saveStatus === 'error') && (
+          <button type="button" onClick={onRetry}>
+            Повторить
+          </button>
+        )}
       </div>
     </aside>
   );
