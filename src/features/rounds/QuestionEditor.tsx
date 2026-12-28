@@ -1,7 +1,7 @@
 import type { FormEvent } from 'react';
 import type { QuestionField, QuestionFieldErrors } from '../../../shared/questionValidation.js';
 import type { Question } from '@/types';
-import type { QuizRound, QuestionInput, MediaAsset } from './types';
+import type { QuizRound, QuestionInput } from './types';
 import { useState, useRef, useId } from 'react';
 import {
   QUESTION_LIMITS,
@@ -10,14 +10,9 @@ import {
   readQuestionFieldErrors,
   validateQuestion,
 } from '../../../shared/questionValidation.js';
-import {
-  useSaveRoundQuestionMutation,
-  useUploadMediaMutation,
-  useConfirmMediaMutation,
-  usePreviewMediaQuery,
-} from './api';
+import { useSaveRoundQuestionMutation } from './api';
 import { Feedback, errorMessage } from '@/components/Feedback';
-import { Media } from './Media';
+import { QuestionMediaUpload } from './QuestionMediaUpload';
 import common from '@/App.module.scss';
 import styles from './QuestionEditor.module.scss';
 
@@ -61,7 +56,7 @@ export function QuestionEditor({
   const [points, setPoints] = useState(question?.points || 1);
   const [explanation, setExplanation] = useState(question?.explanation || '');
   const [mediaId, setMediaId] = useState(question?.media_id || '');
-  const [preview, setPreview] = useState<MediaAsset | null>(null);
+  const [answerMediaId, setAnswerMediaId] = useState(question?.answer_media_id || '');
   const [error, setError] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [serverErrors, setServerErrors] = useState<QuestionFieldErrors>({});
@@ -69,9 +64,7 @@ export function QuestionEditor({
   const formId = useId();
   const [uploading, setUploading] = useState(false);
   const [save, saving] = useSaveRoundQuestionMutation();
-  const [initialize] = useUploadMediaMutation();
-  const [confirm] = useConfirmMediaMutation();
-  const existingMedia = usePreviewMediaQuery(mediaId, { skip: !mediaId || !!preview });
+  const [uploadingAnswer, setUploadingAnswer] = useState(false);
   const fields: QuestionInput & { id?: string } = {
     id: question?.id,
     quiz_id: round.quiz_id,
@@ -86,6 +79,7 @@ export function QuestionEditor({
     points,
     is_bonus: bonus,
     media_id: mediaId || null,
+    answer_media_id: answerMediaId || null,
     explanation,
   };
   const validation = validateQuestion(fields);
@@ -137,36 +131,17 @@ export function QuestionEditor({
     )
       clearServerError(control.name);
   }
-  async function upload(file: File): Promise<void> {
-    setUploading(true);
-    setError('');
-    try {
-      const request = await initialize({
-        quiz_id: round.quiz_id,
-        content_type: file.type,
-        size_bytes: file.size,
-      }).unwrap();
-      const response = await fetch(request.url, {
-        method: 'PUT',
-        headers: { 'Content-Type': file.type, 'x-upsert': 'false' },
-        body: file,
-      });
-      if (!response.ok) throw new Error('upload');
-      const asset = await confirm(request.id).unwrap();
-      setMediaId(asset.id);
-      setPreview(asset);
-    } catch (requestError) {
-      setServerErrors((current) => ({
-        ...current,
-        media_id: `Не удалось загрузить медиа. ${errorMessage(requestError)}`,
-      }));
-      focusFirstError();
-    } finally {
-      setUploading(false);
+  function mediaError(field: 'media_id' | 'answer_media_id', message?: string): void {
+    if (!message) {
+      clearServerError(field);
+      return;
     }
+    setServerErrors((current) => ({ ...current, [field]: message }));
+    focusFirstError();
   }
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    if (uploading || uploadingAnswer || saving.isLoading) return;
     setError('');
     setSubmitted(true);
     setServerErrors({});
@@ -185,7 +160,6 @@ export function QuestionEditor({
       } else setError(errorMessage(requestError));
     }
   }
-  const asset = preview || existingMedia.data;
   return (
     <form
       ref={formRef}
@@ -268,41 +242,17 @@ export function QuestionEditor({
           ручную проверку.
         </p>
       )}
-      <label className={common.field}>
-        <span id={`${formId}-media_id-label`}>Медиа к вопросу</span>
-        <input
-          {...controlProps('media_id')}
-          type="file"
-          accept="image/jpeg,image/png,image/webp,audio/mpeg,audio/mp4,audio/ogg,video/mp4,video/webm"
-          disabled={uploading}
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            if (file) void upload(file);
-          }}
-        />
-        <small>
-          До 50 МБ. Для аудиовопроса загружайте аудио без видеоряда. Проверьте, что сама картинка и
-          метаданные не раскрывают ответ.
-        </small>
-        <FieldError id={errorId('media_id')} message={fieldErrors.media_id} />
-      </label>
-      {uploading && <Feedback message="Загружаем медиа…" />}
-      {asset && mediaId && (
-        <>
-          <Media asset={asset} />
-          <button
-            type="button"
-            className={common.textButton}
-            onClick={() => {
-              setMediaId('');
-              setPreview(null);
-              clearServerError('media_id');
-            }}
-          >
-            Убрать медиа из вопроса
-          </button>
-        </>
-      )}
+      <QuestionMediaUpload
+        quizId={round.quiz_id}
+        value={mediaId}
+        field="media_id"
+        labelId={`${formId}-media_id-label`}
+        errorId={errorId('media_id')}
+        error={fieldErrors.media_id}
+        onChange={setMediaId}
+        onBusyChange={setUploading}
+        onError={(message) => mediaError('media_id', message)}
+      />
       <label className={common.field}>
         <span id={`${formId}-correct_answer-label`}>Правильный ответ</span>
         <input
@@ -314,6 +264,17 @@ export function QuestionEditor({
         />
         <FieldError id={errorId('correct_answer')} message={fieldErrors.correct_answer} />
       </label>
+      <QuestionMediaUpload
+        quizId={round.quiz_id}
+        value={answerMediaId}
+        field="answer_media_id"
+        labelId={`${formId}-answer_media_id-label`}
+        errorId={errorId('answer_media_id')}
+        error={fieldErrors.answer_media_id}
+        onChange={setAnswerMediaId}
+        onBusyChange={setUploadingAnswer}
+        onError={(message) => mediaError('answer_media_id', message)}
+      />
       <label className={common.field}>
         <span id={`${formId}-accepted_answers-label`}>
           Допустимые формулировки, каждая с новой строки
@@ -380,7 +341,10 @@ export function QuestionEditor({
         </label>
       </div>
       <div className={common.actions}>
-        <button className={common.primary} disabled={uploading || saving.isLoading}>
+        <button
+          className={common.primary}
+          disabled={uploading || uploadingAnswer || saving.isLoading}
+        >
           Сохранить вопрос
         </button>
         <button type="button" className={common.secondary} onClick={onCancel}>

@@ -113,3 +113,35 @@ test('list parsing ignores blank lines and field error parsing ignores unknown k
     { accepted_answers: 'Too many' },
   );
 });
+
+test('answer media validates separately and legacy updates preserve omitted media', () => {
+  assert.equal(Object.hasOwn(questionFields(question()), 'answer_media_id'), false);
+  assert.equal(questionFields(question({ answer_media_id: null })).answer_media_id, null);
+  assert.equal(
+    questionFields(question({ answer_media_id: questionId })).answer_media_id,
+    questionId,
+  );
+  assert.deepEqual(
+    Object.keys(validateQuestion(question({ answer_media_id: 'https://example.test/answer.png' }))),
+    ['answer_media_id'],
+  );
+});
+
+test('invalid answer media from the database highlights its upload field', async (context) => {
+  mockDatabase(
+    context,
+    () =>
+      new Response(JSON.stringify({ code: 'P0001', message: 'Invalid answer media' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    true,
+  );
+  const response = responseMock();
+  await handler(
+    request('question', 'PATCH', question({ id: questionId, answer_media_id: questionId })),
+    response,
+  );
+  assert.equal(response.statusCode, 400);
+  assert.match(response.body.field_errors.answer_media_id, /другому квизу/);
+});

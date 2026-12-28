@@ -30,6 +30,7 @@ export interface Question {
   points: number;
   is_bonus: boolean;
   media_id: string | null;
+  answer_media_id: string | null;
   explanation: string;
 }
 
@@ -41,7 +42,13 @@ export interface ReviewedAnswer {
   stake: number;
   question: Pick<
     Question,
-    'id' | 'quiz_id' | 'question_text' | 'correct_answer' | 'explanation' | 'order_number'
+    | 'id'
+    | 'quiz_id'
+    | 'question_text'
+    | 'correct_answer'
+    | 'explanation'
+    | 'order_number'
+    | 'answer_media_id'
   >;
 }
 
@@ -85,7 +92,7 @@ export interface PersonalAnswer {
   question: Pick<
     Question,
     'id' | 'question_text' | 'correct_answer' | 'order_number' | 'explanation'
-  > & { options?: string[]; media?: MediaAsset };
+  > & { options?: string[]; media?: MediaAsset; answer_media?: MediaAsset };
 }
 
 export type PersonalReview =

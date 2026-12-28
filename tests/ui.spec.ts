@@ -33,6 +33,7 @@ const questions: Question[] = [
     points: 1,
     is_bonus: false,
     media_id: null,
+    answer_media_id: null,
     explanation: 'Пояснение',
   },
   {
@@ -50,6 +51,7 @@ const questions: Question[] = [
     points: 2,
     is_bonus: true,
     media_id: null,
+    answer_media_id: null,
     explanation: '',
   },
 ];
@@ -66,6 +68,7 @@ interface MockOptions {
   ownTest?: boolean;
   otherParticipants?: boolean;
   questionFieldError?: boolean;
+  answerMedia?: boolean;
 }
 async function mockApp(page: Page, options: MockOptions = {}) {
   const commands: RoundCommand[] = [];
@@ -201,7 +204,18 @@ async function mockApp(page: Page, options: MockOptions = {}) {
               answer_text: index === 0 ? 'А' : 'Другой ответ',
               is_correct: index === 0,
               points_awarded: index === 0 ? 2 : 0,
-              question,
+              question: {
+                ...question,
+                ...(options.answerMedia
+                  ? {
+                      answer_media: {
+                        id: question.id,
+                        url: `https://media.example.test/${question.id}`,
+                        content_type: index === 0 ? 'image/png' : 'audio/mpeg',
+                      },
+                    }
+                  : {}),
+              },
             })),
           }
         : { status: 'pending' };
@@ -254,6 +268,7 @@ async function mockApp(page: Page, options: MockOptions = {}) {
                   correct_answer: _private,
                   accepted_answers: _aliases,
                   explanation: _explanation,
+                  answer_media_id: _answerMedia,
                   ...question
                 }) => question,
               )
@@ -746,4 +761,106 @@ test('server validation errors also highlight and focus the related question fie
   await expect(
     page.getByText('Допустимые формулировки: проверьте строку 1.', { exact: true }),
   ).toBeVisible();
+});
+
+for (const contentType of ['image/png', 'audio/mpeg', 'video/mp4']) {
+  test(`editor uploads separate answer ${contentType} and saves its identifier`, async ({
+    page,
+  }) => {
+    await openQuestionForm(page);
+    const answerAsset = '00000000-0000-4000-8000-000000000099';
+    await page.route('https://media.example.test/**', (route) =>
+      route.fulfill({ contentType, body: '' }),
+    );
+    await page.route('**/api/quiz?*', async (route) => {
+      const action = new URL(route.request().url()).searchParams.get('action');
+      if (action === 'media-upload') {
+        expect(route.request().postDataJSON().content_type).toBe(contentType);
+        await route.fulfill({
+          json: { id: answerAsset, url: 'https://media.example.test/upload' },
+        });
+      } else if (action === 'media-confirm' || action === 'media-preview') {
+        await route.fulfill({
+          json: {
+            id: answerAsset,
+            url: 'https://media.example.test/answer',
+            content_type: contentType,
+          },
+        });
+      } else await route.fallback();
+    });
+    await page.getByLabel('Медиа к правильному ответу', { exact: true }).setInputFiles({
+      name: 'answer',
+      mimeType: contentType,
+      buffer: Buffer.from('test-media'),
+    });
+    await expect(
+      page.getByRole('button', { name: 'Убрать медиа из ответа', exact: true }),
+    ).toBeVisible();
+    const saving = page.waitForRequest(
+      (request) =>
+        new URL(request.url()).searchParams.get('action') === 'question' &&
+        request.method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Сохранить вопрос', exact: true }).click();
+    const payload: { media_id: string | null; answer_media_id: string | null } = (
+      await saving
+    ).postDataJSON();
+    expect(payload.media_id).toBeNull();
+    expect(payload.answer_media_id).toBe(answerAsset);
+  });
+}
+
+test('removing answer media clears only the answer attachment', async ({ page }) => {
+  await openQuestionForm(page);
+  const questionAsset = '00000000-0000-4000-8000-000000000098';
+  const answerAsset = '00000000-0000-4000-8000-000000000099';
+  let uploading = questionAsset;
+  await page.route('https://media.example.test/**', (route) => route.fulfill({ body: '' }));
+  await page.route('**/api/quiz?*', async (route) => {
+    const action = new URL(route.request().url()).searchParams.get('action');
+    if (action === 'media-upload')
+      await route.fulfill({ json: { id: uploading, url: 'https://media.example.test/upload' } });
+    else if (action === 'media-confirm' || action === 'media-preview')
+      await route.fulfill({
+        json: {
+          id: uploading,
+          url: 'https://media.example.test/answer',
+          content_type: 'image/png',
+        },
+      });
+    else await route.fallback();
+  });
+  const file = { name: 'test.png', mimeType: 'image/png', buffer: Buffer.from('test-image') };
+  await page.getByLabel('Медиа к вопросу', { exact: true }).setInputFiles(file);
+  await expect(
+    page.getByRole('button', { name: 'Убрать медиа из вопроса', exact: true }),
+  ).toBeVisible();
+  uploading = answerAsset;
+  await page.getByLabel('Медиа к правильному ответу', { exact: true }).setInputFiles(file);
+  await page.getByRole('button', { name: 'Убрать медиа из ответа', exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: 'Убрать медиа из вопроса', exact: true }),
+  ).toBeVisible();
+  const saving = page.waitForRequest(
+    (request) =>
+      new URL(request.url()).searchParams.get('action') === 'question' &&
+      request.method() === 'POST',
+  );
+  await page.getByRole('button', { name: 'Сохранить вопрос', exact: true }).click();
+  const payload: { media_id: string | null; answer_media_id: string | null } = (
+    await saving
+  ).postDataJSON();
+  expect(payload).toMatchObject({ media_id: questionAsset, answer_media_id: null });
+});
+
+test('checked personal review displays answer image and audio', async ({ page }) => {
+  await mockApp(page, { completed: true, reviewed: true, answerMedia: true });
+  await page.route('https://media.example.test/**', (route) => route.fulfill({ body: '' }));
+  await page.goto('/results');
+  await page.getByText('Посмотреть свои ответы', { exact: true }).click();
+  await expect(
+    page.getByRole('img', { name: 'Медиа к правильному ответу', exact: true }),
+  ).toBeVisible();
+  await expect(page.locator('audio[aria-label="Медиа к правильному ответу"]')).toBeVisible();
 });

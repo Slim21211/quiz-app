@@ -96,3 +96,59 @@ test('question media are signed only inside the eligible owner review', async (c
   assert.match(response.body.answers[0].question.media.url, /token=limited/);
   assert.equal(response.body.answers[0].question.media.content_type, 'video/mp4');
 });
+
+for (const mediaType of ['image/png', 'audio/mpeg', 'video/mp4']) {
+  test(`answer ${mediaType} is signed only in a completed and checked owner review`, async (context) => {
+    mockDatabase(context, (url) => {
+      if (url.pathname.endsWith('/participants')) {
+        assert.equal(url.searchParams.get('user_id'), `eq.${userId}`);
+        assert.match(url.searchParams.get('select'), /answer_media_id/);
+        return jsonResponse({
+          answers: [
+            {
+              ...answers[0],
+              question: { ...answers[0].question, answer_media_id: 'answer-asset' },
+            },
+          ],
+          quiz: { questions: [{ count: 1 }] },
+        });
+      }
+      if (url.pathname.endsWith('/media_assets'))
+        return jsonResponse({
+          id: 'answer-asset',
+          object_path: 'private/reference',
+          content_type: mediaType,
+        });
+      assert.ok(url.pathname.includes('/object/sign/quiz-media/private/reference'));
+      return jsonResponse({ signedURL: '/object/sign/quiz-media/private/reference?token=owner' });
+    });
+    const response = responseMock();
+    await handler(request('my-review'), response);
+    assert.equal(response.body.status, 'ready');
+    assert.equal(response.body.answers[0].question.answer_media.content_type, mediaType);
+    assert.match(response.body.answers[0].question.answer_media.url, /token=owner/);
+  });
+}
+for (const status of ['in_progress', 'pending']) {
+  test(`answer media is neither signed nor returned while ${status}`, async (context) => {
+    mockDatabase(context, (url) => {
+      assert.ok(
+        url.pathname.endsWith('/participants'),
+        'Private media accessed before review eligibility',
+      );
+      return jsonResponse({
+        answers: [
+          {
+            ...answers[0],
+            is_correct: status === 'pending' ? null : true,
+            question: { ...answers[0].question, answer_media_id: 'secret-answer-asset' },
+          },
+        ],
+        quiz: { questions: [{ count: status === 'in_progress' ? 2 : 1 }] },
+      });
+    });
+    const response = responseMock();
+    await handler(request('my-review'), response);
+    assert.deepEqual(response.body, { status });
+  });
+}

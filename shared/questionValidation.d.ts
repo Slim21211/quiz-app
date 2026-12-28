@@ -21,7 +21,8 @@ export type QuestionField =
   | 'is_bonus'
   | 'points'
   | 'explanation'
-  | 'media_id';
+  | 'media_id'
+  | 'answer_media_id';
 export type QuestionFieldErrors = Partial<Record<QuestionField, string>>;
 export interface QuestionValidationInput {
   question_text: unknown;
@@ -35,6 +36,7 @@ export interface QuestionValidationInput {
   is_bonus: unknown;
   explanation: unknown;
   media_id?: unknown;
+  answer_media_id?: unknown;
 }
 export function isQuestionField(value: string): value is QuestionField;
 export function readQuestionFieldErrors(value: unknown): QuestionFieldErrors;

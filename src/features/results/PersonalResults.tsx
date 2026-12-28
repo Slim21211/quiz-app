@@ -77,6 +77,9 @@ export function PersonalResults({ quizId }: { quizId: string }) {
                       <dd>{answer.question.correct_answer}</dd>
                     </div>
                   </dl>
+                  {answer.question.answer_media && (
+                    <Media asset={answer.question.answer_media} context="answer" />
+                  )}
                   {answer.question.explanation && <p>{answer.question.explanation}</p>}
                   {answer.points_awarded !== undefined && <p>Баллы: {answer.points_awarded}</p>}
                 </article>

@@ -67,6 +67,10 @@ try {
       '-f',
       'supabase/migrations/202612250001_vk_rounds.sql',
       '-f',
+      'supabase/migrations/202612280001_answer_media.sql',
+      '-f',
+      'tests/answer-media.sql',
+      '-f',
       'tests/rounds.sql',
     ]);
     if (legacy) sql(database, ['-f', 'tests/legacy-rounds.sql']);

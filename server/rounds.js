@@ -34,6 +34,9 @@ export function questionFields(body) {
     points: integerField(body.points, 1, 10),
     is_bonus: body.is_bonus,
     media_id: body.media_id ? uuidField(body.media_id) : null,
+    ...(Object.hasOwn(body, 'answer_media_id')
+      ? { answer_media_id: body.answer_media_id ? uuidField(body.answer_media_id) : null }
+      : {}),
     explanation: (body.explanation || '').trim(),
   };
 }

@@ -23,6 +23,7 @@ const questionFields = new Set([
   'points',
   'explanation',
   'media_id',
+  'answer_media_id',
 ]);
 
 export function isQuestionField(value) {
@@ -112,12 +113,15 @@ export function validateQuestion(input) {
     errors.auto_check = 'Укажите, нужна ли автоматическая проверка.';
   if (typeof input.is_bonus !== 'boolean')
     errors.is_bonus = 'Укажите, является ли вопрос бонусным.';
-  if (
-    input.media_id !== null &&
-    input.media_id !== undefined &&
-    (typeof input.media_id !== 'string' ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.media_id))
-  )
-    errors.media_id = 'Не удалось определить загруженный файл. Загрузите медиа заново.';
+  for (const field of ['media_id', 'answer_media_id']) {
+    const identifier = input[field];
+    if (
+      identifier !== null &&
+      identifier !== undefined &&
+      (typeof identifier !== 'string' ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(identifier))
+    )
+      errors[field] = 'Не удалось определить загруженный файл. Загрузите медиа заново.';
+  }
   return errors;
 }

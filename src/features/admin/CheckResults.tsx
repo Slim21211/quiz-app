@@ -6,6 +6,7 @@ import {
 } from '@/app/api';
 import { Feedback, errorMessage } from '@/components/Feedback';
 import { QuizPicker } from '@/components/QuizPicker';
+import { MediaPreview } from '@/features/rounds/MediaPreview';
 import { answerHint } from '@/lib/answerComparison';
 import styles from '@/App.module.scss';
 
@@ -155,6 +156,9 @@ export function CheckResults() {
                           <dd>{answer.question.correct_answer}</dd>
                         </div>
                       </dl>
+                      {answer.question.answer_media_id && (
+                        <MediaPreview identifier={answer.question.answer_media_id} />
+                      )}
                       <p className={styles.muted}>
                         Ставка: {answer.stake} · Баллы:{' '}
                         {answer.points_awarded ?? 'ожидают проверки'}

@@ -28,6 +28,12 @@ function checked(result) {
     if (result.error.code === '23505')
       throw new HttpError(409, 'Такая ссылка или номер вопроса уже занят. Обновите страницу.');
     if (result.error.code === 'P0001') {
+      if (['Invalid media', 'Invalid answer media'].includes(result.error.message)) {
+        const field =
+          result.error.message === 'Invalid answer media' ? 'answer_media_id' : 'media_id';
+        const message = 'Файл не готов или относится к другому квизу. Загрузите медиа заново.';
+        throw new HttpError(400, message, { [field]: message });
+      }
       const messages = {
         'Add questions before publishing':
           'Добавьте хотя бы один вопрос в каждый раунд перед публикацией.',
@@ -186,7 +192,7 @@ export default async function handler(request, response) {
         await supabase
           .from('participants')
           .select(
-            'answers(id, answer_text, is_correct, points_awarded, stake, question:questions(id, question_text, correct_answer, explanation, order_number, options, media_id)), quiz:quizzes!inner(is_active, questions(count))',
+            'answers(id, answer_text, is_correct, points_awarded, stake, question:questions(id, question_text, correct_answer, explanation, order_number, options, media_id, answer_media_id)), quiz:quizzes!inner(is_active, questions(count))',
           )
           .eq('quiz_id', uuidField(request.query.quizId))
           .eq('user_id', reviewPlayer.id)
@@ -203,6 +209,12 @@ export default async function handler(request, response) {
       for (const answer of participant.answers) {
         if (answer.question.media_id)
           answer.question.media = await signMedia(supabase, checked, answer.question.media_id);
+        if (answer.question.answer_media_id)
+          answer.question.answer_media = await signMedia(
+            supabase,
+            checked,
+            answer.question.answer_media_id,
+          );
       }
       return response.json({
         status: 'ready',
@@ -340,7 +352,7 @@ export default async function handler(request, response) {
         supabase
           .from('participants')
           .select(
-            'id, participant_number, answers(id, answer_text, is_correct, points_awarded, stake, question:questions(id, quiz_id, question_text, correct_answer, explanation, order_number))',
+            'id, participant_number, answers(id, answer_text, is_correct, points_awarded, stake, question:questions(id, quiz_id, question_text, correct_answer, explanation, order_number, answer_media_id))',
           )
           .eq('quiz_id', uuidField(request.query.quizId))
           .order('created_at')
