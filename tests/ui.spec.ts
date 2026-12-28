@@ -340,9 +340,10 @@ test('parts, stakes and Enter are saved to the shared round sheet', async ({ pag
   const commands = await mockApp(page);
   await startRound(page);
   await openSheet(page);
+  await page.getByRole('button', { name: 'Ответ на вопрос 2', exact: true }).click();
   await page.getByRole('textbox', { name: 'Бонус: Исполнитель' }).fill('Группа');
   await page.getByRole('textbox', { name: 'Бонус: Песня' }).fill('Название');
-  await page.getByLabel('Ставка').nth(1).selectOption('2');
+  await page.getByRole('combobox', { name: 'Ставка', exact: true }).selectOption('2');
   await expect
     .poll(() =>
       commands.some(
@@ -353,6 +354,7 @@ test('parts, stakes and Enter are saved to the shared round sheet', async ({ pag
       ),
     )
     .toBe(true);
+  await page.getByRole('button', { name: 'Ответ на вопрос 1', exact: true }).click();
   await page.getByRole('textbox', { name: 'Вопрос 1: Ответ' }).fill('Б');
   await page.getByRole('textbox', { name: 'Вопрос 1: Ответ' }).press('Enter');
   await expect(page.getByRole('heading', { name: 'Кто исполнил песню?' })).toBeVisible();
@@ -524,7 +526,7 @@ test('background saving succeeds without a false loading error', async ({ page }
   );
   await page.getByRole('textbox', { name: 'Вопрос 1: Ответ' }).fill('А');
   await saved;
-  await expect(page.getByRole('heading', { name: 'Первый вопрос', exact: true })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Вопрос 1: Ответ' })).toHaveValue('А');
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
@@ -549,42 +551,39 @@ test('a temporary save failure retries and clears its status without losing the 
   expect(commands.filter((command) => command.operation === 'save')).toHaveLength(2);
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
-test('compact answer rows and navigation stay usable while scrolling', async ({
+test('fixed play viewport scrolls only long questions and keeps controls still', async ({
   page,
 }, testInfo) => {
   await mockApp(page, { manyQuestions: true });
   await startRound(page);
-  const mobile = (page.viewportSize()?.width || 1000) < 701;
-  if (mobile) {
-    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    await expect(page.getByRole('navigation', { name: 'Управление раундом' })).toBeInViewport();
-    await expect(
-      page.getByRole('button', { name: 'Следующий вопрос', exact: true }),
-    ).toBeInViewport();
-  }
-  await openSheet(page);
-  const first = page.getByRole('textbox', { name: 'Вопрос 1: Ответ' });
-  const second = page.getByRole('textbox', { name: 'Вопрос 2: Ответ' });
-  const firstBounds = await first.boundingBox();
-  const secondBounds = await second.boundingBox();
-  expect(firstBounds).not.toBeNull();
-  expect(secondBounds).not.toBeNull();
-  if (firstBounds && secondBounds) expect(secondBounds.y - firstBounds.y).toBeLessThan(72);
+  const controls = page.getByRole('navigation', { name: 'Управление раундом' });
+  const before = await controls.boundingBox();
+  const question = page.getByRole('article');
+  await question.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  await page.evaluate(() => window.scrollTo(0, 1000));
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  expect(await controls.boundingBox()).toEqual(before);
+  await page.screenshot({ path: `/private/tmp/quiz-fixed-${testInfo.project.name}-question.png` });
+  await expect(page.getByRole('contentinfo')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Бланк ответов', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Вопрос 1: Ответ' })).toBeFocused();
+  await page.getByRole('button', { name: 'Ответ на вопрос 7', exact: true }).click();
   const last = page.getByRole('textbox', { name: 'Вопрос 7: Ответ' });
-  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeFocused();
   await last.fill('Г');
+  await page.screenshot({ path: `/private/tmp/quiz-fixed-${testInfo.project.name}-sheet.png` });
+  await expect(page.getByRole('textbox')).toHaveCount(1);
   await expect(
     page.getByRole('button', { name: 'Отправить ответы', exact: true }),
   ).toBeInViewport();
-  if (mobile) {
-    await expect(
-      page.getByRole('button', { name: 'Следующий вопрос', exact: true }),
-    ).toBeInViewport();
-    await page.screenshot({ path: `/private/tmp/quiz-round-${testInfo.project.name}-sheet.png` });
-    await page.getByRole('button', { name: 'Следующий вопрос', exact: true }).click();
-    await expect(last).toBeHidden();
-    await expect(page.getByRole('heading', { name: 'Вопрос 2', exact: true })).toBeInViewport();
-  }
+  expect(await controls.boundingBox()).toEqual(before);
+  await page.getByRole('button', { name: 'Предыдущий вопрос', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Вопрос 6', exact: true })).toBeInViewport();
+  expect(await question.evaluate((element) => element.scrollTop)).toBe(0);
+  await page.getByRole('button', { name: 'Бланк ответов', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Вопрос 6: Ответ' })).toBeFocused();
 });
 test('sending answers uses an accessible custom confirmation and preserves the draft on cancel', async ({
   page,
@@ -863,4 +862,58 @@ test('checked personal review displays answer image and audio', async ({ page })
     page.getByRole('img', { name: 'Медиа к правильному ответу', exact: true }),
   ).toBeVisible();
   await expect(page.locator('audio[aria-label="Медиа к правильному ответу"]')).toBeVisible();
+});
+
+test('answer sheet follows keyboard viewport and restores the normal layout on exit', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockApp(page);
+  await startRound(page);
+  await page.getByRole('button', { name: 'Следующий вопрос', exact: true }).click();
+  await page.getByRole('button', { name: 'Бланк ответов', exact: true }).click();
+  const firstPart = page.getByRole('textbox', { name: 'Бонус: Исполнитель' });
+  await expect(firstPart).toBeFocused();
+  await firstPart.fill('Группа');
+  await firstPart.press('Enter');
+  await expect(page.getByRole('textbox', { name: 'Бонус: Песня' })).toBeFocused();
+  await page.evaluate(() => {
+    if (!window.visualViewport) throw new Error('Visual viewport unavailable');
+    Object.defineProperty(window.visualViewport, 'height', { configurable: true, value: 390 });
+    window.visualViewport.dispatchEvent(new Event('resize'));
+  });
+  await expect(page.getByRole('navigation', { name: 'Управление раундом' })).toBeInViewport();
+  const send = page.getByRole('button', { name: 'Отправить ответы', exact: true });
+  const sendBounds = await send.boundingBox();
+  expect(sendBounds).not.toBeNull();
+  if (sendBounds) expect(sendBounds.y + sendBounds.height).toBeLessThanOrEqual(390);
+  await expect(page.getByRole('textbox', { name: 'Бонус: Песня' })).toBeVisible();
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  await page.getByRole('button', { name: 'Вопросы', exact: false }).click();
+  await page.evaluate(() => {
+    if (!window.visualViewport) throw new Error('Visual viewport unavailable');
+    Object.defineProperty(window.visualViewport, 'height', { configurable: true, value: 844 });
+    window.visualViewport.dispatchEvent(new Event('resize'));
+  });
+  await page.getByRole('link', { name: 'Квизы', exact: true }).click();
+  await expect(page.getByRole('contentinfo')).toBeVisible();
+  await expect(page.locator('[data-play-viewport="true"]')).toHaveCount(0);
+});
+
+test('small screens and landscape keep the question and dock within the viewport', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await mockApp(page, { manyQuestions: true });
+  await startRound(page);
+  await expect(page.getByRole('navigation', { name: 'Управление раундом' })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(
+    true,
+  );
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(page.getByRole('navigation', { name: 'Управление раундом' })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(
+    true,
+  );
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

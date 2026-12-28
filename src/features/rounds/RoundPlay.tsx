@@ -1,7 +1,8 @@
+import { flushSync } from 'react-dom';
 import { useEffect, useState, useRef, useId } from 'react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { AnswerSheet } from './AnswerSheet';
-import { RoundControls, QuestionNavigation } from './RoundControls';
+import { RoundControls } from './RoundControls';
 import { Link, useParams } from 'react-router-dom';
 import { useGetQuizzesQuery } from '@/app/api';
 import { UserGate } from '@/features/auth/UserGate';
@@ -20,11 +21,26 @@ function ActiveRound({ quizId }: { quizId: string }) {
   const [confirmSend, setConfirmSend] = useState(false);
   const sheetId = useId();
   const questionRef = useRef<HTMLElement>(null);
+  const sheetRef = useRef<HTMLElement>(null);
+  function focusAnswer(): void {
+    sheetRef.current
+      ?.querySelector<HTMLInputElement>('input:not(:disabled)')
+      ?.focus({ preventScroll: true });
+  }
+  function showAnswers(): void {
+    flushSync(() => setSheetOpen(true));
+    focusAnswer();
+  }
+  function selectAnswer(index: number): void {
+    flushSync(() => setQuestionIndex(index));
+    if (questionRef.current) questionRef.current.scrollTop = 0;
+    focusAnswer();
+  }
   function showQuestion(index: number): void {
     setQuestionIndex(index);
     setSheetOpen(false);
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-    requestAnimationFrame(() => questionRef.current?.scrollIntoView({ block: 'start' }));
+    if (questionRef.current) questionRef.current.scrollTop = 0;
   }
   const state = session.state;
   if (!state)
@@ -43,7 +59,7 @@ function ActiveRound({ quizId }: { quizId: string }) {
     );
   if (state.completed)
     return (
-      <section className={common.panel}>
+      <section className={`${common.panel} ${styles.roundIntro}`}>
         <h1>Квиз завершён</h1>
         <p>Все ответы сохранены. Разбор появится после проверки.</p>
         <Link className={common.primary} to="/results">
@@ -55,17 +71,22 @@ function ActiveRound({ quizId }: { quizId: string }) {
   const round = state.round;
   if (!state.attempt)
     return (
-      <section className={`${common.panel} ${common.narrow}`}>
-        <span className={common.eyebrow}>Раунд {state.round.order_number}</span>
+      <section className={`${common.panel} ${styles.roundIntro}`}>
+        <span className={`${common.eyebrow} ${styles.roundLabel}`}>
+          Раунд {state.round.order_number}
+        </span>
         <h1>{state.round.name}</h1>
-        <p>{state.round.instructions}</p>
-        <p>
-          Время на раунд: {state.round.duration_seconds} секунд. Между раундами можно делать паузу.
-        </p>
-        <p>
-          Когда откроются вопросы, выход, сворачивание или обновление страницы завершит текущий
-          раунд. Сохранённые ответы будут отправлены, пустые поля — пропущены.
-        </p>
+        <div className={styles.introContent}>
+          <p>{state.round.instructions}</p>
+          <p>
+            Время на раунд: {state.round.duration_seconds} секунд. Между раундами можно делать
+            паузу.
+          </p>
+          <p>
+            Когда откроются вопросы, выход, сворачивание или обновление страницы завершит текущий
+            раунд. Сохранённые ответы будут отправлены, пустые поля — пропущены.
+          </p>
+        </div>
         {session.error && <Feedback error message={session.error} />}
         <button
           className={common.primary}
@@ -85,7 +106,9 @@ function ActiveRound({ quizId }: { quizId: string }) {
     <section className={styles.game}>
       <div className={styles.roundHeading}>
         <div>
-          <span className={common.eyebrow}>Раунд {state.round.order_number}</span>
+          <span className={`${common.eyebrow} ${styles.roundLabel}`}>
+            Раунд {state.round.order_number}
+          </span>
           <h1>{state.round.name}</h1>
         </div>
         <RoundClock
@@ -96,7 +119,11 @@ function ActiveRound({ quizId }: { quizId: string }) {
           locked={session.locked}
         />
       </div>
-      {session.error && <Feedback error message={session.error} />}
+      {session.error && (
+        <p className={styles.sessionError} role="alert">
+          {session.error}
+        </p>
+      )}
       {session.locked ? (
         <div className={common.panel}>
           <h2>Раунд завершён</h2>
@@ -113,53 +140,45 @@ function ActiveRound({ quizId }: { quizId: string }) {
         </div>
       ) : (
         <>
-          <article className={styles.question} ref={questionRef}>
-            <span className={common.eyebrow}>
-              {question.is_bonus
-                ? 'Бонусный вопрос'
-                : `Вопрос ${questionIndex + 1} из ${state.questions.length}`}
-            </span>
-            <h2>{question.question_text}</h2>
-            {question.media && <Media asset={question.media} />}
-            {question.options.length > 0 && (
-              <ol className={styles.options}>
-                {question.options.map((option, index) => (
-                  <li key={index}>
-                    <b>{letters[index]}.</b> {option}
-                  </li>
-                ))}
-              </ol>
-            )}
-            <QuestionNavigation
-              index={questionIndex}
-              total={state.questions.length}
-              onChange={showQuestion}
+          <div className={styles.playBody} data-sheet-open={sheetOpen}>
+            <article className={styles.question} ref={questionRef}>
+              <span className={common.eyebrow}>
+                {question.is_bonus
+                  ? 'Бонусный вопрос'
+                  : `Вопрос ${questionIndex + 1} из ${state.questions.length}`}
+              </span>
+              <h2>{question.question_text}</h2>
+              {question.media && <Media asset={question.media} />}
+              {question.options.length > 0 && (
+                <ol className={styles.options}>
+                  {question.options.map((option, index) => (
+                    <li key={index}>
+                      <b>{letters[index]}.</b> {option}
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </article>
+            <AnswerSheet
+              id={sheetId}
+              sheetRef={sheetRef}
+              currentIndex={questionIndex}
+              onSelect={selectAnswer}
+              open={sheetOpen}
+              questions={state.questions}
+              draft={session.draft}
+              round={round}
+              disabled={session.locked}
+              saveStatus={session.saveStatus}
+              saveError={session.saveError}
+              onChange={session.updateAnswer}
+              onNext={() => showQuestion(Math.min(questionIndex + 1, state.questions.length - 1))}
+              onSend={() => setConfirmSend(true)}
+              onRetry={() => {
+                void session.command('save');
+              }}
             />
-          </article>
-          {sheetOpen && (
-            <button
-              type="button"
-              className={styles.sheetBackdrop}
-              aria-label="Закрыть бланк ответов"
-              onClick={() => setSheetOpen(false)}
-            />
-          )}
-          <AnswerSheet
-            id={sheetId}
-            open={sheetOpen}
-            questions={state.questions}
-            draft={session.draft}
-            round={round}
-            disabled={session.locked}
-            saveStatus={session.saveStatus}
-            saveError={session.saveError}
-            onChange={session.updateAnswer}
-            onNext={() => showQuestion(Math.min(questionIndex + 1, state.questions.length - 1))}
-            onSend={() => setConfirmSend(true)}
-            onRetry={() => {
-              void session.command('save');
-            }}
-          />
+          </div>
           <RoundControls
             index={questionIndex}
             total={state.questions.length}
@@ -167,7 +186,7 @@ function ActiveRound({ quizId }: { quizId: string }) {
             open={sheetOpen}
             sheetId={sheetId}
             onQuestions={() => showQuestion(questionIndex)}
-            onAnswers={() => setSheetOpen(!sheetOpen)}
+            onAnswers={showAnswers}
           />
           <ConfirmDialog
             open={confirmSend && !session.locked}

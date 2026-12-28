@@ -896,3 +896,68 @@
     margin-bottom: 12px;
   }
 }
+
+.playViewport {
+  container: play / size;
+  position: fixed;
+  inset: 0 0 auto;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+
+  .header {
+    position: relative;
+  }
+  .main {
+    min-height: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    padding: 12px 24px max(8px, env(safe-area-inset-bottom));
+  }
+  .headerInner {
+    padding-block: 8px;
+  }
+}
+@media (max-width: 760px) {
+  .playViewport {
+    .main {
+      padding: 8px 12px max(4px, env(safe-area-inset-bottom));
+    }
+    .headerInner {
+      gap: 8px;
+      padding: 8px 12px;
+    }
+    .brand {
+      font-size: 18px;
+      gap: 8px;
+    }
+    .brandMark {
+      width: 28px;
+      height: 28px;
+    }
+    .nav {
+      font-size: 12px;
+    }
+    .nav a {
+      min-height: 32px;
+      padding-block: 4px;
+    }
+    .textButton {
+      padding: 4px 0;
+      font-size: 13px;
+    }
+    .navCount {
+      min-width: 18px;
+      height: 18px;
+      font-size: 10px;
+    }
+  }
+}
+@container play (max-height: 500px) {
+  .playViewport .nav {
+    display: none;
+  }
+}

@@ -1,62 +1,91 @@
 .game {
-  display: grid;
-  gap: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
-.roundHeading,
-.navigation {
+.roundHeading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
+  flex-shrink: 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
 }
 .roundHeading h1 {
-  margin: 8px 0 0;
+  font-size: 20px;
+  margin: 4px 0 0;
+}
+.roundHeading [role='timer'] {
+  font-size: 32px;
+  line-height: 1;
+}
+.roundLabel {
+  font-size: 12px;
+}
+.playBody {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
+  gap: 24px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 .question {
-  min-height: 300px;
-  padding: 24px 0;
-  border-block: 1px solid var(--line);
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 8px 8px 8px 0;
 }
 .question h2 {
-  font-size: clamp(22px, 3vw, 32px);
-  line-height: 1.4;
+  font-size: clamp(20px, 2.5vw, 28px);
+  line-height: 1.35;
+  margin: 8px 0 16px;
 }
 .options {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: 12px;
   list-style: none;
   padding: 0;
+  margin: 0;
+  line-height: 1.5;
 }
 .media {
   display: block;
   width: 100%;
   max-height: 420px;
   object-fit: contain;
-  margin: 24px 0;
+  margin: 16px 0;
 }
 .sheet {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  display: flex;
+  flex-direction: column;
   gap: 12px;
-  border-top: 1px solid var(--line);
-  padding-top: 20px;
+  min-height: 0;
   min-width: 0;
+  overflow: hidden;
+  border-left: 1px solid var(--line);
+  padding: 8px 0 0 20px;
 }
 .sheetHeading {
   min-width: 0;
 }
 .sheetHeading h2 {
-  font-size: 20px;
+  font-size: 18px;
 }
 .saveStatus {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  min-height: 24px;
+  gap: 4px 8px;
+  height: 34px;
   font-size: 12px;
-  line-height: 1.4;
+  line-height: 1.3;
   color: var(--muted);
 }
 .saveStatus[data-error='true'] {
@@ -65,32 +94,53 @@
 .saveStatus button {
   padding: 0;
   font-size: inherit;
+  flex-shrink: 0;
+}
+.answerNumbers {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 4px;
+  flex-shrink: 0;
+}
+.answerNumbers button {
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 0;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 13px;
+}
+.answerNumbers button[data-filled='true'] {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+.answerNumbers button[aria-current='true'] {
+  background: var(--accent);
+  color: var(--accent-text);
 }
 .sheetContent {
   min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .sheetForm {
   display: grid;
   align-content: start;
 }
-.stakeRules {
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--muted);
-  margin-bottom: 8px;
-}
 .answerRow {
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) auto;
-  gap: 12px;
-  padding: 8px 0;
-  border-top: 1px solid var(--line);
-  align-items: center;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+.answerRow > strong {
+  padding-top: 12px;
 }
 .fields {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
   align-content: start;
 }
@@ -115,13 +165,80 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.sheetFooter {
-  padding-top: 8px;
+.stakeField {
+  grid-column: 2;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
 }
-.mobileDock,
-.sheetBackdrop,
+.sheetFooter {
+  display: grid;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 8px;
+  flex-shrink: 0;
+}
+.sheetFooter button {
+  width: 100%;
+  padding: 10px 12px;
+  font-size: 14px;
+}
 .enterButton {
   display: none;
+}
+.mobileDock {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1.35fr) 44px;
+  gap: 6px;
+  flex-shrink: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+.mobileDock button {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.mobileDock button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--surface-hover);
+}
+.mobileDock small {
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.sessionError {
+  color: var(--danger);
+  font-size: 13px;
+  line-height: 1.3;
+  max-height: 52px;
+  overflow-y: auto;
+}
+.roundIntro {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  max-width: 640px;
+  overflow-y: auto;
+}
+.introContent {
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  gap: 12px;
 }
 .editor {
   display: grid;
@@ -144,110 +261,85 @@
   text-align: left;
 }
 @media (max-width: 700px) {
-  .game {
-    gap: 16px;
-    padding-bottom: calc(76px + env(safe-area-inset-bottom));
-  }
-  .roundHeading h1 {
-    font-size: 24px;
-  }
-  .options,
-  .editorGrid {
-    grid-template-columns: 1fr;
-  }
-  .navigation {
-    display: none;
-  }
-  .question {
-    min-height: 0;
-    padding: 16px 0;
-  }
-  .question h2 {
-    margin: 12px 0;
-  }
-  .mobileDock {
-    position: fixed;
-    inset-inline: 0;
-    bottom: 0;
-    z-index: 43;
-    display: grid;
-    grid-template-columns: 40px minmax(0, 1fr) minmax(0, 1.35fr) 40px;
-    gap: 6px;
-    align-items: stretch;
-    padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
-    border-top: 1px solid var(--line);
-    background: var(--bg);
-  }
-  .mobileDock button {
+  .playBody {
     display: flex;
     flex-direction: column;
-    justify-content: center;
-    align-items: center;
-    gap: 2px;
-    min-height: 44px;
-    min-width: 0;
-    padding: 4px 8px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    background: transparent;
-    color: var(--muted);
-    font-size: 12px;
-    font-weight: 600;
-    line-height: 1.2;
+    gap: 8px;
   }
-  .mobileDock button[aria-pressed='true'] {
-    color: var(--accent);
-    background: var(--surface-hover);
-  }
-  .mobileDock small {
-    font-size: 10px;
-    font-variant-numeric: tabular-nums;
-  }
-  .sheetBackdrop {
-    display: block;
-    position: fixed;
-    inset: 0;
-    z-index: 40;
-    border: 0;
-    background: rgb(0 0 0 / 40%);
+  .question {
+    flex: 1;
   }
   .sheet {
     display: none;
-    position: fixed;
-    inset-inline: 0;
-    bottom: calc(60px + env(safe-area-inset-bottom));
-    z-index: 42;
-    max-height: min(65dvh, 520px);
-    padding: 16px 16px 12px;
+    padding: 12px 0 0;
+    border: 0;
+    border-top: 1px solid var(--line);
     gap: 8px;
-    background: var(--bg);
-    border: 1px solid var(--line);
-    border-bottom: 0;
-    border-radius: 12px 12px 0 0;
+    flex-shrink: 0;
+    max-height: 100%;
   }
   .sheet[data-open='true'] {
-    display: grid;
-  }
-  .sheetHeading h2 {
-    font-size: 18px;
-  }
-  .sheetContent {
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    display: flex;
   }
   .sheetFooter {
-    border-top: 1px solid var(--line);
+    margin-top: 0;
   }
-  .sheetFooter button {
-    width: 100%;
-    padding: 10px 12px;
-    font-size: 14px;
+  .roundHeading h1 {
+    font-size: 17px;
   }
-  .answerRow {
-    grid-template-columns: 24px minmax(0, 1fr);
-    gap: 8px;
+  .roundHeading [role='timer'] {
+    font-size: 28px;
   }
-  .stakeField {
-    grid-column: 2;
+  .question h2 {
+    font-size: 22px;
+  }
+  .editorGrid {
+    grid-template-columns: 1fr;
+  }
+}
+@container play (max-height: 500px) {
+  .playBody[data-sheet-open='true'] .question {
+    display: none;
+  }
+  .sheet {
+    padding-top: 4px;
+    border-top: 0;
+  }
+  .roundHeading h1 {
+    font-size: 15px;
+    margin: 0;
+  }
+  .roundHeading {
+    padding-bottom: 4px;
+  }
+  .sheetHeading h2 {
+    display: none;
+  }
+  .sheet {
+    gap: 4px;
+  }
+  .sheetHeading .saveStatus {
+    height: 20px;
+    font-size: 11px;
+  }
+  .answerNumbers button {
+    min-height: 28px;
+  }
+  .sheetFooter small {
+    display: none;
+  }
+  .sheetFooter {
+    padding-top: 0;
+  }
+  .answerField input,
+  .stakeField select {
+    min-height: 36px;
+    padding: 6px 8px;
+  }
+  .mobileDock {
+    padding-top: 4px;
+  }
+  .mobileDock button {
+    min-height: 36px;
   }
 }

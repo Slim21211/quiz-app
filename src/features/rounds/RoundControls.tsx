@@ -1,4 +1,3 @@
-import common from '@/App.module.scss';
 import styles from './Rounds.module.scss';
 
 interface NavigationProps {
@@ -22,34 +21,6 @@ function Arrow({ direction }: { direction: 'previous' | 'next' }) {
     >
       <path d={direction === 'previous' ? 'm15 6-6 6 6 6' : 'm9 6 6 6-6 6'} />
     </svg>
-  );
-}
-
-export function QuestionNavigation({ index, total, onChange }: NavigationProps) {
-  return (
-    <div className={styles.navigation}>
-      <button
-        type="button"
-        className={common.secondary}
-        aria-label="Предыдущий вопрос"
-        disabled={index === 0}
-        onClick={() => onChange(index - 1)}
-      >
-        Назад
-      </button>
-      <span>
-        {index + 1} / {total}
-      </span>
-      <button
-        type="button"
-        className={common.secondary}
-        aria-label="Следующий вопрос"
-        disabled={index === total - 1}
-        onClick={() => onChange(index + 1)}
-      >
-        Далее
-      </button>
-    </div>
   );
 }
 

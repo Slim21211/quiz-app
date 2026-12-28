@@ -11,6 +11,7 @@ import {
 import { Provider } from 'react-redux';
 import { store } from './app/store';
 import { useGetSessionQuery, useGetReviewCountQuery, useLogoutMutation } from './app/api';
+import { usePlayViewport } from './hooks/usePlayViewport';
 import { ScrollToTop } from './components/ScrollToTop';
 import { AdminGate } from './components/AdminGate';
 import { Feedback, errorMessage } from './components/Feedback';
@@ -32,6 +33,8 @@ const VkCallback = lazy(() =>
 
 function Layout() {
   const { pathname } = useLocation();
+  const playingQuiz = /^\/quiz\/[^/]+\/?$/.test(pathname);
+  usePlayViewport(playingQuiz);
   const showingQuizResults = /^\/quiz\/[^/]+\/results\/?$/.test(pathname);
   const { data } = useGetSessionQuery();
   const reviewCount = useGetReviewCountQuery(undefined, {
@@ -41,7 +44,10 @@ function Layout() {
   });
   const [logout, { error, isLoading }] = useLogoutMutation();
   return (
-    <div className={styles.app}>
+    <div
+      className={`${styles.app} ${playingQuiz ? styles.playViewport : ''}`}
+      data-play-viewport={playingQuiz}
+    >
       <header className={styles.header}>
         <div className={styles.headerInner}>
           <Link className={styles.brand} to="/" aria-label="Quizroom — каталог квизов">
@@ -123,10 +129,12 @@ function Layout() {
           <Outlet />
         </Suspense>
       </main>
-      <footer className={styles.footer}>
-        <span>Quizroom</span>
-        <span>Знания решают. Попробуйте свои силы.</span>
-      </footer>
+      {!playingQuiz && (
+        <footer className={styles.footer}>
+          <span>Quizroom</span>
+          <span>Знания решают. Попробуйте свои силы.</span>
+        </footer>
+      )}
     </div>
   );
 }
