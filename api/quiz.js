@@ -411,6 +411,9 @@ export default async function handler(request, response) {
     return response.status(status).json({
       message:
         error instanceof HttpError ? error.message : 'Ошибка сервера. Повторите запрос позже.',
+      ...(error instanceof HttpError && error.fieldErrors
+        ? { field_errors: error.fieldErrors }
+        : {}),
     });
   }
 }

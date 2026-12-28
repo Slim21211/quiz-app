@@ -3,9 +3,10 @@ import { Buffer } from 'node:buffer';
 import process from 'node:process';
 
 export class HttpError extends Error {
-  constructor(status, message) {
+  constructor(status, message, fieldErrors) {
     super(message);
     this.status = status;
+    if (fieldErrors) this.fieldErrors = fieldErrors;
   }
 }
 

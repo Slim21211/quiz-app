@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { HttpError, textField, uuidField } from './security.js';
+import { validateQuestion } from '../shared/questionValidation.js';
 
 const mimeTypes = new Map([
   ['image/jpeg', 'jpg'],
@@ -18,43 +19,22 @@ export function integerField(value, minimum, maximum) {
   return value;
 }
 
-function stringList(value, maximum, itemLength) {
-  if (
-    !Array.isArray(value) ||
-    value.length > maximum ||
-    value.some((entry) => typeof entry !== 'string' || entry.length > itemLength)
-  )
-    throw new HttpError(400, 'Проверьте варианты и поля ответа.');
-  return value.map((entry) => entry.trim());
-}
-
 export function questionFields(body) {
-  if (!['text', 'letter', 'parts', 'matching'].includes(body.answer_format))
-    throw new HttpError(400, 'Неизвестный формат ответа.');
-  if (typeof body.auto_check !== 'boolean' || typeof body.is_bonus !== 'boolean')
-    throw new HttpError(400, 'Проверьте настройки вопроса.');
-  const options = stringList(body.options, 12, 500);
-  const fieldLabels = stringList(body.field_labels, 8, 120);
-  if (body.answer_format === 'letter' && options.length < 2)
-    throw new HttpError(400, 'Добавьте минимум два варианта.');
-  if (body.answer_format === 'parts' && fieldLabels.length < 2)
-    throw new HttpError(400, 'Добавьте минимум два поля.');
+  const errors = validateQuestion({ ...body, explanation: body.explanation ?? '' });
+  if (Object.keys(errors).length) throw new HttpError(400, Object.values(errors).join(' '), errors);
   return {
     round_id: uuidField(body.round_id),
     question_text: textField(body.question_text, 'Вопрос', 4000),
     correct_answer: textField(body.correct_answer, 'Правильный ответ', 1000),
     answer_format: body.answer_format,
-    options,
-    field_labels: fieldLabels,
-    accepted_answers: stringList(body.accepted_answers, 20, 1000),
+    options: body.options.map((value) => value.trim()),
+    field_labels: body.field_labels.map((value) => value.trim()),
+    accepted_answers: body.accepted_answers.map((value) => value.trim()),
     auto_check: body.auto_check,
     points: integerField(body.points, 1, 10),
     is_bonus: body.is_bonus,
     media_id: body.media_id ? uuidField(body.media_id) : null,
-    explanation:
-      typeof body.explanation === 'string' && body.explanation.length <= 4000
-        ? body.explanation.trim()
-        : '',
+    explanation: (body.explanation || '').trim(),
   };
 }
 

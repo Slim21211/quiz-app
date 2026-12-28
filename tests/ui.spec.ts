@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import type { Question } from '../src/types';
 import type { RoundCommand, QuizRound, AnswerDraft } from '../src/features/rounds/types';
 import { test, expect } from '@playwright/test';
+import { actorAnswers } from './fixtures/actorAnswers';
 
 const quizId = '00000000-0000-4000-8000-000000000001';
 const roundId = '00000000-0000-4000-8000-000000000002';
@@ -64,6 +65,7 @@ interface MockOptions {
   published?: boolean;
   ownTest?: boolean;
   otherParticipants?: boolean;
+  questionFieldError?: boolean;
 }
 async function mockApp(page: Page, options: MockOptions = {}) {
   const commands: RoundCommand[] = [];
@@ -161,6 +163,17 @@ async function mockApp(page: Page, options: MockOptions = {}) {
       expect(published).toBe(false);
       ownTest = false;
       body = { reset_count: 1 };
+    }
+    if (action === 'question' && options.questionFieldError) {
+      await route.fulfill({
+        status: 400,
+        headers,
+        body: JSON.stringify({
+          message: 'Ошибка формулировок.',
+          field_errors: { accepted_answers: 'Допустимые формулировки: проверьте строку 1.' },
+        }),
+      });
+      return;
     }
     if (action === 'my-progress')
       body = options.completed
@@ -644,4 +657,93 @@ test('other participants keep content locked while the quiz name remains editabl
     'Обновлённое название',
   );
   await expect(page.getByText('Название сохранено.', { exact: true })).toBeVisible();
+});
+
+async function openQuestionForm(page: Page, serverError = false): Promise<void> {
+  await mockApp(page, { admin: true, questionFieldError: serverError });
+  await page.goto('/admin/quizzes');
+  await page.getByRole('button', { name: 'Добавить вопрос', exact: true }).click();
+  await page.getByLabel('Вопрос', { exact: true }).fill('Угадайте двух актеров, напишите фамилии');
+  await page.getByLabel('Правильный ответ', { exact: true }).fill('Джейсон Мамоа и Дуейн Джонсон');
+}
+test('the question editor submits all 36 allowed actor formulations', async ({ page }) => {
+  await openQuestionForm(page);
+  await page
+    .getByLabel('Допустимые формулировки, каждая с новой строки', { exact: true })
+    .fill(actorAnswers.join('\n'));
+  await expect(page.getByText('Формулировок: 36 из 100.', { exact: false })).toBeVisible();
+  await page.getByLabel('Проверять точное совпадение автоматически', { exact: true }).check();
+  const saving = page.waitForRequest(
+    (request) =>
+      new URL(request.url()).searchParams.get('action') === 'question' &&
+      request.method() === 'POST',
+  );
+  await page.getByRole('button', { name: 'Сохранить вопрос', exact: true }).click();
+  const savedRequest = await saving;
+  const body: { accepted_answers: string[]; auto_check: boolean } = savedRequest.postDataJSON();
+  expect(body.accepted_answers).toEqual(actorAnswers);
+  expect(body.auto_check).toBe(true);
+  await expect(page.getByRole('button', { name: 'Сохранить вопрос', exact: true })).toHaveCount(0);
+});
+test('too many formulations highlight and focus their field without sending a request', async ({
+  page,
+}) => {
+  await openQuestionForm(page);
+  const aliases = page.getByLabel('Допустимые формулировки, каждая с новой строки', {
+    exact: true,
+  });
+  let saves = 0;
+  page.on('request', (request) => {
+    if (
+      new URL(request.url()).searchParams.get('action') === 'question' &&
+      request.method() === 'POST'
+    )
+      saves += 1;
+  });
+  await aliases.fill(
+    Array.from({ length: 101 }, (_item, index) => `Ответ ${index + 1}`).join('\n'),
+  );
+  await page.getByRole('button', { name: 'Сохранить вопрос', exact: true }).click();
+  await expect(aliases).toHaveAttribute('aria-invalid', 'true');
+  await expect(aliases).toBeFocused();
+  await expect(
+    page.getByText(
+      '«Допустимые формулировки»: максимум 100 строк, сейчас 101. Удалите лишние строки.',
+      { exact: true },
+    ),
+  ).toBeVisible();
+  expect(saves).toBe(0);
+  await aliases.fill(actorAnswers.join('\n'));
+  await expect(aliases).toHaveAttribute('aria-invalid', 'false');
+});
+test('question form highlights missing text and invalid points with custom messages', async ({
+  page,
+}) => {
+  await openQuestionForm(page);
+  const text = page.getByLabel('Вопрос', { exact: true });
+  await text.fill(' ');
+  const points = page.getByLabel('Баллы', { exact: true });
+  await points.fill('0');
+  await page.getByRole('button', { name: 'Сохранить вопрос', exact: true }).click();
+  await expect(text).toBeFocused();
+  await expect(text).toHaveAttribute('aria-invalid', 'true');
+  await expect(points).toHaveAttribute('aria-invalid', 'true');
+  await expect(
+    page.getByText('Укажите целое число баллов от 1 до 10.', { exact: true }),
+  ).toBeVisible();
+});
+test('server validation errors also highlight and focus the related question field', async ({
+  page,
+}) => {
+  await openQuestionForm(page, true);
+  const aliases = page.getByLabel('Допустимые формулировки, каждая с новой строки', {
+    exact: true,
+  });
+  await aliases.fill('Мамоа и Скала');
+  await page.getByRole('button', { name: 'Сохранить вопрос', exact: true }).click();
+  await expect(aliases).toHaveAttribute('aria-invalid', 'true');
+  await expect(aliases).toBeFocused();
+  await expect(
+    page.getByText('Допустимые формулировки: проверьте строку 1.', { exact: true }),
+  ).toBeVisible();
 });

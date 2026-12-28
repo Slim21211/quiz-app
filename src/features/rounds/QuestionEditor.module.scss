@@ -1,0 +1,10 @@
+.form [aria-invalid='true'] {
+  border-color: var(--danger);
+  outline-color: var(--danger);
+}
+.fieldError {
+  color: var(--danger);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+}
