@@ -10,7 +10,6 @@ export function Login() {
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [login] = useLoginMutation();
-  const [progress, setProgress] = useState('Загружаем форму входа…');
   const navigate = useNavigate();
   const location = useLocation();
   const returnTo = new URLSearchParams(location.search).get('returnTo') || '/';
@@ -31,7 +30,6 @@ export function Login() {
           }
         },
         () => setError('Не удалось войти через ВК. Попробуйте ещё раз.'),
-        setProgress,
       );
       return () => {
         mounted = false;
@@ -42,23 +40,20 @@ export function Login() {
     }
   }, [login, navigate, returnTo, attempt]);
   return (
-    <section className={`${styles.panel} ${styles.narrow}`}>
+    <section className={styles.login}>
       <h1>Вход в Quizroom</h1>
-      <p>Войдите через ВК, чтобы сохранять прохождение и видеть свой разбор.</p>
-      <div hidden={!!error} ref={container} />
-      {progress && !error && <Feedback loading message={progress} />}
+      <p>Войдите, чтобы играть и смотреть результаты.</p>
+      <div className={styles.loginWidget} hidden={!!error} ref={container} />
       {error && (
         <Feedback
           error
           message={error}
           retry={() => {
             setError('');
-            setProgress('Загружаем форму входа…');
             setAttempt(attempt + 1);
           }}
         />
       )}
-      <Link to="/">Вернуться к квизам</Link>
     </section>
   );
 }
@@ -95,7 +90,7 @@ export function VkCallback() {
     return deactivate;
   }, [parameters, login, navigate]);
   return (
-    <section className={styles.panel}>
+    <section className={styles.login}>
       {!parameters || error ? (
         <>
           <Feedback error message={error || 'Нет данных для завершения входа.'} />

@@ -1,57 +1,56 @@
 import { useGetSessionQuery, useGetQuizzesQuery, useGetMyProgressQuery } from '@/app/api';
-import { Feedback, errorMessage } from '@/components/Feedback';
+import { Feedback } from '@/components/Feedback';
 import { QuizCatalogCard } from './QuizCatalogCard';
 import styles from '@/App.module.scss';
 
 export function QuizSelect() {
-  const { data: quizzes = [], isLoading, error, refetch } = useGetQuizzesQuery();
+  const catalog = useGetQuizzesQuery();
   const session = useGetSessionQuery();
-  const progressQuery = useGetMyProgressQuery(undefined, {
-    skip: !session.currentData?.user || !!session.error,
+  const available = catalog.currentData?.filter((quiz) => quiz.is_active);
+  const progress = useGetMyProgressQuery(undefined, {
+    skip:
+      !session.currentData?.user || !!session.error || !!catalog.error || available?.length === 0,
     refetchOnMountOrArgChange: true,
     pollingInterval: 15000,
     skipPollingIfUnfocused: true,
   });
-  const attempts = new Map(progressQuery.currentData?.map((attempt) => [attempt.quiz_id, attempt]));
-  const available = quizzes.filter((quiz) => quiz.is_active);
+  const attempts = new Map(progress.currentData?.map((attempt) => [attempt.quiz_id, attempt]));
+  const loading =
+    (catalog.isFetching && !catalog.currentData) ||
+    (session.isFetching && !session.currentData) ||
+    (progress.isFetching && !progress.currentData);
+  const message = catalog.error
+    ? 'Не удалось загрузить список квизов.'
+    : session.error
+      ? 'Не удалось проверить вход.'
+      : progress.error
+        ? 'Не удалось загрузить ваш прогресс.'
+        : null;
+
+  function retry(): void {
+    if (catalog.error) void catalog.refetch();
+    if (session.error) void session.refetch();
+    else if (!catalog.error && progress.error) void progress.refetch();
+  }
+
   return (
     <>
-      <section className={styles.catalogIntro} aria-labelledby="catalog-title">
-        <div className={styles.sectionHeader}>
-          <h1 id="catalog-title">Выберите квиз</h1>
-          {!isLoading && !error && (
-            <span className={styles.muted}>{available.length} в каталоге</span>
-          )}
-        </div>
-        <p>
-          Одна попытка на квиз. Время ограничено в каждом раунде. Баллы появятся после проверки.
-        </p>
-      </section>
-      {session.error && (
-        <Feedback
-          error
-          message="Не удалось проверить вход. Повторите попытку, чтобы увидеть свой прогресс."
-          retry={session.refetch}
-        />
-      )}
-      {progressQuery.error && (
-        <Feedback error message={errorMessage(progressQuery.error)} retry={progressQuery.refetch} />
-      )}
-      {isLoading || session.isLoading || progressQuery.isLoading ? (
-        <Feedback loading message="Загружаем каталог…" />
-      ) : error ? (
-        <Feedback error message={errorMessage(error)} retry={refetch} />
-      ) : !available.length ? (
-        <Feedback message="Пока нет опубликованных квизов. Организатор скоро добавит первую игру." />
+      <h1 className={styles.catalogTitle}>Выберите квиз</h1>
+      {loading ? (
+        <Feedback loading message="Загружаем квизы…" />
+      ) : message ? (
+        <Feedback error message={message} retry={retry} />
       ) : (
+        !available?.length && <Feedback message="Опубликованных квизов пока нет." />
+      )}
+      {!!available?.length && !loading && (
         <div className={styles.quizGrid}>
-          {available.map((quiz, index) => (
+          {available.map((quiz) => (
             <QuizCatalogCard
               key={quiz.id}
               quiz={quiz}
-              index={index}
               progress={attempts.get(quiz.id)}
-              progressReady={!session.error && !progressQuery.error}
+              progressReady={!message}
             />
           ))}
         </div>

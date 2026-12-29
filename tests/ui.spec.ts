@@ -376,6 +376,84 @@ test('catalog and sticky navigation fit the viewport without Telegram requests',
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(external).toEqual([]);
 });
+test('catalog has a single retry when quizzes and progress fail together', async ({ page }) => {
+  await mockApp(page, { admin: true, published: true });
+  let offline = true;
+  const actions: string[] = [];
+  const progressRequested = page.waitForRequest('**/api/quiz?action=my-progress');
+  await page.route('**/api/quiz?**', async (route) => {
+    const action = new URL(route.request().url()).searchParams.get('action');
+    if (action) actions.push(action);
+    if (!offline || (action !== 'quizzes' && action !== 'my-progress')) return route.fallback();
+    if (action === 'quizzes') await progressRequested;
+    await route.abort('failed');
+  });
+  await page.goto('/');
+  await expect(page.getByRole('alert')).toHaveText(/Не удалось загрузить список квизов/);
+  await expect(page.getByText(/проверке|проверки/)).toHaveCount(0);
+  offline = false;
+  await page.getByRole('button', { name: 'Повторить' }).click();
+  await expect(page.getByRole('link', { name: 'Начать игру' })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(actions).not.toContain('review-count');
+});
+
+test('progress failure keeps quizzes visible and retries only progress', async ({ page }) => {
+  await mockApp(page, { joined: true });
+  let catalogs = 0;
+  page.on('request', (request) => {
+    if (new URL(request.url()).searchParams.get('action') === 'quizzes') catalogs += 1;
+  });
+  await page.route('**/api/quiz?action=my-progress', (route) => route.abort(), { times: 1 });
+  await page.goto('/');
+  await expect(page.getByRole('alert')).toContainText('Не удалось загрузить ваш прогресс');
+  await expect(page.getByRole('heading', { name: 'Тестовый квиз' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Начать игру' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Повторить' }).click();
+  await expect(page.getByRole('link', { name: 'Продолжить' })).toBeVisible();
+  expect(catalogs).toBe(1);
+});
+
+test('VK OneTap stays visible without a separate loader or a load event', async ({ page }) => {
+  await mockApp(page, { anonymous: true });
+  await page.clock.install();
+  await page.route(/\/@vkid_sdk\.js/, (route) =>
+    route.fulfill({
+      contentType: 'application/javascript',
+      body: `
+        export const Config = { init() {} }, ConfigResponseMode = {}, ConfigSource = {};
+        export const WidgetEvents = { ERROR: 'error' }, OneTapInternalEvents = { LOGIN_SUCCESS: 'success' };
+        export class OneTap {
+          render({ container }) {
+            this.button = document.createElement('button');
+            this.button.textContent = 'Войти с VK ID';
+            container.append(this.button);
+            return this;
+          }
+          on(event, handler) {
+            this.button.addEventListener(event, handler);
+            return this;
+          }
+          close() { this.button.remove(); }
+        }
+        export default { Config, ConfigResponseMode, ConfigSource, WidgetEvents, OneTapInternalEvents, OneTap };
+      `,
+    }),
+  );
+  await page.goto('/login');
+  const widget = page.getByRole('button', { name: 'Войти с VK ID' });
+  await expect(widget).toBeVisible();
+  await expect(page.getByRole('main').getByRole('status')).toHaveCount(0);
+  await page.clock.fastForward(21000);
+  await expect(widget).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await widget.dispatchEvent('error');
+  await expect(page.getByRole('alert')).toContainText('Не удалось войти через ВК');
+  await page.getByRole('button', { name: 'Повторить' }).click();
+  await expect(widget).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
 test('anonymous users can browse but must log in to start', async ({ page }) => {
   await mockApp(page, { anonymous: true });
   await page.goto('/quiz/test');
@@ -474,6 +552,19 @@ test('completed quizzes cannot be replayed and reviewed answers stay personal', 
   await expect(page.getByText('Пояснение', { exact: true })).toBeVisible();
   await expect(page.getByText('Этот разбор виден только вам.', { exact: false })).toBeVisible();
 });
+test('one retry restores both personal and overall results', async ({ page }) => {
+  await mockApp(page, { completed: true, reviewed: true });
+  for (const action of ['results', 'my-review']) {
+    await page.route(`**/api/quiz?action=${action}&**`, (route) => route.abort(), { times: 1 });
+  }
+  await page.goto('/results');
+  await expect(page.getByRole('alert')).toContainText('Не удалось загрузить результаты.');
+  await page.getByRole('button', { name: 'Повторить' }).click();
+  await expect(page.getByText('2 балла', { exact: false })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Итоговые результаты' })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
 test('pending results show no answer references', async ({ page }) => {
   await mockApp(page, { completed: true });
   await page.goto('/results');
@@ -644,7 +735,7 @@ test('fixed play viewport keeps next visible and long question scrolling local',
   await page.evaluate(() => window.scrollTo(0, 1000));
   expect(await page.evaluate(() => scrollY)).toBe(0);
   expect(await controls.boundingBox()).toEqual(before);
-  await expect(page.getByRole('contentinfo')).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'Главная навигация' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Отправить ответы', exact: true })).toHaveCount(0);
   await expect(
     page.getByRole('button', { name: 'Следующий вопрос', exact: true }),
@@ -974,7 +1065,8 @@ test('answer sheet follows keyboard viewport and restores the normal layout on e
     window.visualViewport.dispatchEvent(new Event('resize'));
   });
   await page.getByRole('link', { name: 'В каталог', exact: true }).click();
-  await expect(page.getByRole('contentinfo')).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Главная навигация' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Выберите квиз' })).toBeVisible();
   await expect(page.locator('[data-play-viewport="true"]')).toHaveCount(0);
 });
 

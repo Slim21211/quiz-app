@@ -138,7 +138,6 @@ export function mountOneTap(
   returnTo: string,
   onToken: (token: string, state: string) => Promise<void>,
   onError: () => void,
-  onProgress: (progress: string) => void,
 ): () => void {
   const transaction = beginLogin(returnTo);
   let active = true;
@@ -149,21 +148,15 @@ export function mountOneTap(
     active = false;
     onError();
   };
-  const timeout = window.setTimeout(fail, 20000);
   widget
     .render({ container, showAlternativeLogin: true })
     .on(VKID.WidgetEvents.ERROR, () => {
       if (!exchanging) fail();
     })
-    .on(VKID.WidgetEvents.LOAD, () => {
-      window.clearTimeout(timeout);
-      if (active && !exchanging) onProgress('');
-    })
     .on(
       VKID.OneTapInternalEvents.LOGIN_SUCCESS,
       (payload: { code: string; device_id: string; state?: string }) => {
         if (!active || exchanging) return;
-        window.clearTimeout(timeout);
         if (
           !payload.code ||
           !payload.device_id ||
@@ -173,7 +166,6 @@ export function mountOneTap(
           return;
         }
         exchanging = true;
-        onProgress('Подтверждаем вход…');
         void exchangeLogin(payload.code, payload.device_id, transaction.state)
           .then((token) => (active ? onToken(token, transaction.state) : undefined))
           .catch(fail);
@@ -181,7 +173,6 @@ export function mountOneTap(
     );
   return () => {
     active = false;
-    window.clearTimeout(timeout);
     void widget.close();
   };
 }

@@ -1,42 +1,36 @@
 import type { Quiz, QuizProgress } from '@/types';
 import { Link } from 'react-router-dom';
-import { questionCountLabel } from '@/lib/text';
+import { questionCountLabel, scoreLabel } from '@/lib/text';
 import styles from '@/App.module.scss';
 
 interface QuizCatalogCardProps {
   quiz: Quiz;
-  index: number;
   progress?: QuizProgress;
   progressReady: boolean;
 }
 
-export function QuizCatalogCard({ quiz, index, progress, progressReady }: QuizCatalogCardProps) {
+export function QuizCatalogCard({ quiz, progress, progressReady }: QuizCatalogCardProps) {
   const completed = progress?.completed === true;
-  const status = !progressReady
-    ? 'Прогресс недоступен'
-    : completed
-      ? 'Пройден'
-      : progress
-        ? 'В процессе'
-        : quiz.question_count
-          ? 'Можно играть'
-          : 'Скоро';
   return (
     <article className={styles.quizCard}>
-      <span className={styles.quizNumber}>{String(index + 1).padStart(2, '0')}</span>
       <div>
         <h2>{quiz.name}</h2>
         <div className={styles.cardSummary}>
           <span>{questionCountLabel(quiz.question_count)}</span>
-          <span className={completed ? styles.completedBadge : undefined}>{status}</span>
+          {quiz.question_count === 0 ? (
+            <span>Скоро</span>
+          ) : (
+            progressReady && !progress && <span>Одна попытка</span>
+          )}
           {progressReady &&
             progress &&
             (completed ? (
               progress.correct_count === null ? (
-                <span>Ответы на проверке</span>
+                <span>Пройден</span>
               ) : (
                 <span>
-                  Ваш результат <strong>{progress.score ?? progress.correct_count} баллов</strong>
+                  Ваш результат{' '}
+                  <strong>{scoreLabel(progress.score ?? progress.correct_count)}</strong>
                 </span>
               )
             ) : (

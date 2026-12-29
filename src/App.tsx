@@ -57,12 +57,7 @@ function Layout() {
   const showingQuizResults = /^\/quiz\/[^/]+\/results\/?$/.test(pathname);
   const session = useGetSessionQuery();
   const data = session.currentData;
-  const reviewCount = useGetReviewCountQuery(undefined, {
-    skip: playingQuiz || !data?.admin,
-    pollingInterval: 15000,
-    skipPollingIfUnfocused: true,
-    refetchOnMountOrArgChange: true,
-  });
+  const signingIn = /^\/(login|auth\/vk)\/?$/.test(pathname);
   const [logout, { error, isLoading }] = useLogoutMutation();
   function signOut(): void {
     if (!isLoading) void logout();
@@ -78,8 +73,8 @@ function Layout() {
             <img className={styles.brandMark} src="/brand.svg" alt="" width="36" height="36" />
             Quizroom
           </Link>
-          {playingQuiz ? (
-            <Link className={styles.playCatalog} to="/">
+          {playingQuiz || signingIn ? (
+            <Link className={playingQuiz ? styles.playCatalog : styles.textButton} to="/">
               В каталог
             </Link>
           ) : (
@@ -108,52 +103,22 @@ function Layout() {
                 className={({ isActive }) => (isActive ? styles.activeNav : undefined)}
               >
                 Управление
-                {data?.admin && (
-                  <span
-                    className={styles.navCount}
-                    aria-label={
-                      reviewCount.error
-                        ? 'Не удалось обновить число непроверенных ответов'
-                        : reviewCount.data
-                          ? `Непроверенных ответов: ${reviewCount.data.count}`
-                          : 'Загружаем число непроверенных ответов'
-                    }
-                  >
-                    {reviewCount.error ? (
-                      '?'
-                    ) : reviewCount.data ? (
-                      reviewCount.data.count > 99 ? (
-                        '99+'
-                      ) : (
-                        reviewCount.data.count
-                      )
-                    ) : (
-                      <Spinner />
-                    )}
-                  </span>
-                )}
               </NavLink>
             </nav>
           )}
           {!playingQuiz &&
-            (session.isLoading ? (
+            !signingIn &&
+            !session.error &&
+            (session.isFetching && !data ? (
               <span className={styles.account} role="status" aria-label="Проверяем вход">
                 <Spinner />
               </span>
-            ) : session.error ? (
-              <button type="button" className={styles.textButton} onClick={session.refetch}>
-                Проверить вход
-              </button>
             ) : data?.user ? (
               <Account user={data.user} busy={isLoading} onLogout={signOut} />
             ) : (
               <Link
                 className={styles.textButton}
-                to={
-                  pathname === '/' || pathname === '/login' || pathname === '/auth/vk'
-                    ? '/login'
-                    : `/login?returnTo=${encodeURIComponent(pathname)}`
-                }
+                to={pathname === '/' ? '/login' : `/login?returnTo=${encodeURIComponent(pathname)}`}
               >
                 Войти
               </Link>
@@ -163,24 +128,27 @@ function Layout() {
       </header>
       <main className={styles.main}>
         {error && <Feedback error message={errorMessage(error)} retry={signOut} />}
-        {!playingQuiz && reviewCount.error && (
-          <Feedback
-            error
-            message="Не удалось обновить число ответов на проверке."
-            retry={reviewCount.refetch}
-          />
-        )}
         <Suspense fallback={<Feedback loading message="Загружаем страницу…" />}>
           <Outlet />
         </Suspense>
       </main>
-      {!playingQuiz && (
-        <footer className={styles.footer}>
-          <span>Quizroom</span>
-          <span>Знания решают. Попробуйте свои силы.</span>
-        </footer>
-      )}
     </div>
+  );
+}
+
+function ReviewCount() {
+  const count = useGetReviewCountQuery(undefined, {
+    pollingInterval: 15000,
+    skipPollingIfUnfocused: true,
+    refetchOnMountOrArgChange: true,
+  });
+  if (count.isLoading) return <Spinner />;
+  if (count.error || !count.currentData?.count) return null;
+  const total = count.currentData.count;
+  return (
+    <span className={styles.navCount} aria-label={`Непроверенных ответов: ${total}`}>
+      {total > 99 ? '99+' : total}
+    </span>
   );
 }
 
@@ -198,7 +166,7 @@ function AdminLayout() {
           to="/admin/check"
           className={({ isActive }) => (isActive ? styles.activeTab : undefined)}
         >
-          Проверка ответов
+          Проверка ответов <ReviewCount />
         </NavLink>
       </nav>
       <Outlet />

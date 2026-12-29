@@ -1,18 +1,9 @@
-import { useGetMyReviewQuery } from '@/app/api';
-import { Feedback, errorMessage } from '@/components/Feedback';
+import type { PersonalReview } from '@/types';
+import { scoreLabel } from '@/lib/text';
 import { AnswerReviewCard } from './AnswerReviewCard';
 import styles from '@/App.module.scss';
 
-export function PersonalResults({ quizId }: { quizId: string }) {
-  const review = useGetMyReviewQuery(quizId, {
-    pollingInterval: 15000,
-    skipPollingIfUnfocused: true,
-    refetchOnMountOrArgChange: true,
-  });
-  if (review.error)
-    return <Feedback error message={errorMessage(review.error)} retry={review.refetch} />;
-  const result = review.currentData;
-  if (!result) return <Feedback loading message="Загружаем ваш результат…" />;
+export function PersonalResults({ result }: { result: PersonalReview }) {
   if (result.status !== 'pending' && result.status !== 'ready') return null;
   return (
     <section className={styles.personalReview} aria-label="Ваш личный результат">
@@ -25,8 +16,8 @@ export function PersonalResults({ quizId }: { quizId: string }) {
         <>
           <p>
             <strong>
-              {result.score ?? result.correct_count} баллов · верных ответов: {result.correct_count}{' '}
-              / {result.total_count}
+              {scoreLabel(result.score ?? result.correct_count)} · верных ответов:{' '}
+              {result.correct_count} / {result.total_count}
             </strong>
             {' · '}Этот разбор виден только вам.
           </p>

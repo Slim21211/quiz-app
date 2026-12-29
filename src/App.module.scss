@@ -21,6 +21,7 @@
   gap: 32px;
   > .textButton {
     justify-self: end;
+    grid-column: -2;
   }
 }
 .account {
@@ -84,50 +85,82 @@
   flex-shrink: 0;
 }
 .navCount {
-  display: inline-grid;
-  place-items: center;
-  min-width: 22px;
-  height: 22px;
-  padding: 0 4px;
-  border-radius: 6px;
-  background: var(--accent);
-  color: var(--accent-text);
-  font-size: 11px;
-  font-weight: 700;
+  color: var(--accent);
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 .nav {
   display: flex;
-  gap: 4px;
+  gap: 24px;
+  align-self: stretch;
+  margin-block: -8px;
   font-size: 14px;
   font-weight: 500;
   color: var(--muted);
   a {
     min-height: 44px;
     display: flex;
-    justify-content: center;
     align-items: center;
-    gap: 6px;
-    padding: 8px 16px;
-    border-radius: 6px;
+    position: relative;
   }
-  a:hover {
-    color: var(--text);
-    background: var(--surface);
-  }
+  a:hover,
   .activeNav {
-    color: var(--accent);
-    background: var(--surface-hover);
+    color: var(--text);
+  }
+  .activeNav::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 -1px;
+    height: 2px;
+    background: var(--accent);
   }
 }
 .app:not(.playViewport) {
+  --bg: #141415;
+  --surface: #1e1e20;
+  --surface-hover: #27272b;
+  --line: #323235;
+  --text: #f3f3f4;
+  --muted: #aaaab2;
+  --accent: #bcb8ff;
+  --accent-text: #1c1937;
+  background: var(--bg);
+  color: var(--text);
   font-size: 15px;
+  .brand {
+    font-size: 20px;
+    font-weight: 650;
+    gap: 8px;
+    justify-self: start;
+  }
+  .brandMark {
+    width: 28px;
+    height: 28px;
+  }
+  .brand,
+  .account {
+    min-height: 44px;
+  }
+  input,
+  textarea,
+  select {
+    background: var(--surface);
+    border-color: #444448;
+    border-radius: 6px;
+  }
+  hr {
+    border: 0;
+    border-top: 1px solid var(--line);
+    margin: 20px 0;
+  }
   h1 {
     font-size: clamp(24px, 3vw, 32px);
+    font-weight: 620;
     letter-spacing: -0.03em;
   }
   h2 {
-    font-size: 20px;
+    font-weight: 600;
+    font-size: 19px;
   }
   h3 {
     font-size: 17px;
@@ -142,21 +175,74 @@
     gap: 8px;
   }
   .reviewCard {
-    padding: 20px;
+    border: 0;
+    border-top: 1px solid var(--line);
+    background: none;
+    border-radius: 0;
+    padding: 20px 0 0;
+  }
+  .verdictBadge {
+    background: none;
+    padding: 0;
   }
   .answerPair {
     margin: 16px 0;
+    dd {
+      border: 0;
+      padding: 0;
+    }
+    dt {
+      margin-bottom: 4px;
+    }
   }
   .stack {
     gap: 16px;
   }
-  .panel {
-    padding: 20px;
-    margin-bottom: 16px;
+  .stack > .panel + .panel {
+    border-top: 1px solid var(--line);
+    padding-top: 24px;
   }
-  .panel summary {
-    font-size: 16px;
-    overflow-wrap: anywhere;
+  .panel {
+    background: none;
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    summary {
+      font-size: 16px;
+      overflow-wrap: anywhere;
+    }
+  }
+  details.panel > summary {
+    color: var(--accent);
+    width: fit-content;
+    padding: 8px 0;
+  }
+  .notice,
+  .error {
+    border: 0;
+    background: none;
+    padding: 0;
+    justify-content: flex-start;
+    gap: 4px 16px;
+    min-height: 44px;
+    margin: 8px 0 16px;
+  }
+  .error {
+    color: var(--text);
+    button {
+      border: none;
+      color: var(--accent);
+      padding: 8px 0;
+      background: none;
+      &:hover {
+        text-decoration: underline;
+      }
+    }
+  }
+  .login .error,
+  .login .notice {
+    justify-content: center;
+    margin: 0;
   }
   .sectionHeader {
     margin-bottom: 16px;
@@ -171,26 +257,26 @@
   margin: 0 auto;
   flex: 1;
 }
-.footer {
-  width: min(1056px, calc(100% - 64px));
-  margin: auto auto 0;
-  padding: 24px 0;
-  border-top: 1px solid var(--line);
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  font-size: 13px;
-  color: var(--muted);
-}
-.catalogIntro {
-  margin-bottom: 24px;
-  .sectionHeader {
-    align-items: baseline;
-  }
+.login {
+  max-width: 368px;
+  margin: clamp(24px, 12vh, 128px) auto 0;
+  display: grid;
+  gap: 12px;
+  text-align: center;
   p {
     color: var(--muted);
-    font-size: 14px;
   }
+  a {
+    color: var(--accent);
+  }
+}
+.loginWidget {
+  min-height: 44px;
+  margin-top: 12px;
+  min-width: 0;
+}
+.catalogTitle {
+  margin-bottom: 24px;
 }
 .sectionHeader {
   display: flex;
@@ -204,23 +290,18 @@
   display: inline-flex;
   gap: 8px;
   align-items: center;
-  padding: 6px 10px;
   color: var(--muted);
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  font-size: 12px;
-  line-height: 1.4;
+  font-size: 13px;
   white-space: nowrap;
 }
 .quizGrid {
   display: grid;
-  border-block: 1px solid var(--line);
+  border-top: 1px solid var(--line);
 }
 .quizCard {
   display: grid;
   align-items: center;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   column-gap: 24px;
   padding: 24px 0;
   h2 {
@@ -230,21 +311,15 @@
     border-top: 1px solid var(--line);
   }
 }
-.quizNumber {
-  font:
-    14px 'SFMono-Regular',
-    Consolas,
-    monospace;
-  color: var(--muted);
-}
-.completedBadge {
-  color: var(--success);
-}
 .cardSummary {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 4px 16px;
+  gap: 4px 0;
+  > span + span::before {
+    content: '·';
+    margin: 0 8px;
+  }
   margin-top: 8px;
   color: var(--muted);
   font-size: 14px;
@@ -437,6 +512,9 @@
   margin-bottom: 24px;
   color: var(--muted);
   a {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     padding: 0 0 12px;
     font-size: 14px;
   }
@@ -475,14 +553,13 @@
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  padding: 16px;
-  background: var(--bg);
+  padding: 16px 0 0;
+  background: none;
   color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  border-top: 1px solid var(--line);
   text-align: left;
   &:hover {
-    border-color: var(--accent);
+    color: var(--accent);
   }
   strong {
     overflow-wrap: anywhere;
@@ -574,10 +651,6 @@
   margin-bottom: 24px;
 }
 .resultSection {
-  padding: 24px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
   min-width: 0;
   .sectionHeader {
     margin-bottom: 16px;
@@ -845,24 +918,16 @@
     padding: 8px 16px;
     gap: 4px 12px;
   }
-  .brand {
+  .app:not(.playViewport) .brand {
     font-size: 18px;
-    gap: 8px;
-  }
-  .brandMark {
-    width: 28px;
-    height: 28px;
   }
   .nav {
     grid-column: 1 / -1;
     grid-row: 2;
     justify-content: space-between;
-    font-size: 13px;
-    a {
-      flex: 1 0 auto;
-      padding: 8px 4px;
-      gap: 4px;
-    }
+    margin-block: 0 -8px;
+    font-size: 14px;
+    gap: 12px;
   }
 }
 @media (max-width: 760px) {
@@ -880,18 +945,13 @@
     font-size: 11px;
   }
   .app:not(.playViewport) {
-    .panel,
-    .reviewCard {
-      padding: 16px;
-    }
     .resultRow h3 {
       font-size: 15px;
     }
   }
   .quizCard {
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: baseline;
-    gap: 16px 12px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
     padding: 20px 0;
   }
   .cardActions {
@@ -904,14 +964,6 @@
   }
   .main {
     padding: 24px 20px 48px;
-  }
-  .footer {
-    width: calc(100% - 40px);
-    flex-direction: column;
-    gap: 8px;
-  }
-  .catalogIntro {
-    margin-bottom: 16px;
   }
   .playCard,
   .completion {
@@ -929,11 +981,6 @@
   }
   .resultsToolbar {
     gap: 8px;
-  }
-  .resultSection {
-    padding: 0;
-    border: 0;
-    background: transparent;
   }
   .leaderboardHeader {
     display: none;
@@ -968,25 +1015,17 @@
   .main {
     padding-inline: 16px;
   }
-  .brand {
+  .app:not(.playViewport) .brand {
     font-size: 16px;
   }
   .nav {
-    font-size: 12px;
-  }
-  .navCount {
-    min-width: 18px;
-    height: 18px;
-    font-size: 10px;
+    font-size: 13px;
   }
   .tabs {
     gap: 12px;
     a {
-      font-size: 13px;
+      font-size: 12px;
     }
-  }
-  .catalogIntro .sectionHeader {
-    gap: 8px;
   }
 }
 
