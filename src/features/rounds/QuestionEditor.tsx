@@ -11,7 +11,7 @@ import {
   validateQuestion,
 } from '../../../shared/questionValidation.js';
 import { useSaveRoundQuestionMutation } from './api';
-import { Feedback, errorMessage } from '@/components/Feedback';
+import { Feedback, Spinner, errorMessage } from '@/components/Feedback';
 import { QuestionMediaUpload } from './QuestionMediaUpload';
 import common from '@/App.module.scss';
 import styles from './QuestionEditor.module.scss';
@@ -349,9 +349,14 @@ export function QuestionEditor({
           className={common.primary}
           disabled={uploading || uploadingAnswer || saving.isLoading}
         >
-          Сохранить вопрос
+          {saving.isLoading && <Spinner />} Сохранить вопрос
         </button>
-        <button type="button" className={common.secondary} onClick={onCancel}>
+        <button
+          type="button"
+          className={common.secondary}
+          disabled={saving.isLoading || uploading || uploadingAnswer}
+          onClick={onCancel}
+        >
           Отмена
         </button>
       </div>

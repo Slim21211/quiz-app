@@ -9,26 +9,34 @@ export function Login() {
   const container = useRef<HTMLDivElement>(null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const [login, loginState] = useLoginMutation();
+  const [login] = useLoginMutation();
+  const [progress, setProgress] = useState('Загружаем форму входа…');
   const navigate = useNavigate();
   const location = useLocation();
   const returnTo = new URLSearchParams(location.search).get('returnTo') || '/';
   useEffect(() => {
     if (!container.current) return;
     try {
-      return mountOneTap(
+      let mounted = true;
+      const unmount = mountOneTap(
         container.current,
         returnTo,
         async (token, state) => {
           try {
             await login(token).unwrap();
-            navigate(completeLogin(state), { replace: true });
+            const path = completeLogin(state);
+            if (mounted) navigate(path, { replace: true });
           } catch (requestError) {
             setError(errorMessage(requestError));
           }
         },
         () => setError('Не удалось войти через ВК. Попробуйте ещё раз.'),
+        setProgress,
       );
+      return () => {
+        mounted = false;
+        unmount();
+      };
     } catch {
       setError('Для входа разрешите хранение данных сайта в браузере.');
     }
@@ -37,14 +45,15 @@ export function Login() {
     <section className={`${styles.panel} ${styles.narrow}`}>
       <h1>Вход в Quizroom</h1>
       <p>Войдите через ВК, чтобы сохранять прохождение и видеть свой разбор.</p>
-      <div ref={container} />
-      {loginState.isLoading && <Feedback message="Подтверждаем вход…" />}
+      <div hidden={!!error} ref={container} />
+      {progress && !error && <Feedback loading message={progress} />}
       {error && (
         <Feedback
           error
           message={error}
           retry={() => {
             setError('');
+            setProgress('Загружаем форму входа…');
             setAttempt(attempt + 1);
           }}
         />
@@ -63,29 +72,43 @@ export function VkCallback() {
     }
   });
   const [error, setError] = useState('');
+  const active = useRef(false);
   const started = useRef(false);
   const [login] = useLoginMutation();
   const navigate = useNavigate();
   useEffect(() => {
+    active.current = true;
+    const deactivate = () => {
+      active.current = false;
+    };
     history.replaceState(history.state, '', '/auth/vk');
-    if (!parameters || started.current) return;
+    if (!parameters || started.current) return deactivate;
     started.current = true;
     void exchangeLogin(parameters.code, parameters.deviceId, parameters.state)
       .then(async (token) => {
+        if (!active.current) return;
         await login(token).unwrap();
-        navigate(completeLogin(parameters.state), { replace: true });
+        const path = completeLogin(parameters.state);
+        if (active.current) navigate(path, { replace: true });
       })
       .catch(() => setError('Не удалось завершить вход. Попробуйте ещё раз.'));
+    return deactivate;
   }, [parameters, login, navigate]);
   return (
     <section className={styles.panel}>
       {!parameters || error ? (
         <>
           <Feedback error message={error || 'Нет данных для завершения входа.'} />
-          <Link to="/login">Войти заново</Link>
+          <Link
+            to={
+              parameters ? `/login?returnTo=${encodeURIComponent(parameters.returnTo)}` : '/login'
+            }
+          >
+            Войти заново
+          </Link>
         </>
       ) : (
-        <Feedback message="Завершаем вход через ВК…" />
+        <Feedback loading message="Завершаем вход через ВК…" />
       )}
     </section>
   );

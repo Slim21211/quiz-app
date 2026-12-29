@@ -76,6 +76,11 @@ interface MockOptions {
 }
 async function mockApp(page: Page, options: MockOptions = {}) {
   const commands: RoundCommand[] = [];
+  if (!options.anonymous) {
+    await page.addInitScript((endpoint) => {
+      localStorage.setItem(`${endpoint}:player`, 'test-quizroom-session');
+    }, options.endpoint || '/api/quiz');
+  }
   let loggedOut = options.anonymous || false;
   let started = false;
   let finished = false;
@@ -492,7 +497,7 @@ test('VK callback exchanges once with PKCE and returns to the chosen quiz', asyn
   await page.addInitScript(
     ({ loginVerifier }) =>
       localStorage.setItem(
-        'quizroom:vk:transaction',
+        'quizroom:vk:transaction:test-state',
         JSON.stringify({
           state: 'test-state',
           verifier: loginVerifier,
@@ -541,7 +546,7 @@ test('VK callback rejects a mismatched state before exchanging any code', async 
   await mockApp(page, { anonymous: true });
   await page.addInitScript(() =>
     localStorage.setItem(
-      'quizroom:vk:transaction',
+      'quizroom:vk:transaction:expected-state',
       JSON.stringify({
         state: 'expected-state',
         verifier: 'v'.repeat(64),
@@ -1099,12 +1104,21 @@ test('all round images load before the server timer starts and navigation uses l
     page.getByRole('heading', { name: 'Какая фигура изображена справа?' }),
   ).toBeVisible();
   await expect(page.getByRole('timer')).toBeVisible();
-  await expect(
-    page.getByRole('img', { name: 'Изображение к вопросу', exact: true }),
-  ).toHaveAttribute('src', /^blob:/);
+  const illustration = page.getByRole('img', { name: 'Изображение к вопросу', exact: true });
+  await expect(illustration).toHaveAttribute('src', /^blob:/);
+  const firstSource = await illustration.getAttribute('src');
+  const imageContent = () =>
+    illustration.evaluate(async (element) => {
+      if (!(element instanceof HTMLImageElement)) throw new Error('Expected a question image');
+      return (await fetch(element.src)).text();
+    });
+  expect(await imageContent()).toBe(questionIllustration(firstId));
   await page.getByRole('button', { name: 'Следующий вопрос', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Вопрос 2', exact: true })).toBeVisible();
-  await expect(page.getByRole('img', { name: 'Изображение к вопросу', exact: true })).toBeVisible();
+  await expect(illustration).toBeVisible();
+  await expect(illustration).toHaveAttribute('src', /^blob:/);
+  expect(await illustration.getAttribute('src')).not.toBe(firstSource);
+  expect(await imageContent()).toBe(questionIllustration(secondId));
   expect(downloads).toBe(2);
 });
 
@@ -1156,6 +1170,7 @@ test('audio and video are fully fetched before start and players use prepared bl
   expect(commands.filter((command) => command.operation === 'start')).toHaveLength(1);
   await expect(page.locator('audio')).toHaveAttribute('src', /^blob:/);
   await page.getByRole('button', { name: 'Следующий вопрос', exact: true }).click();
+  await expect(page.locator('audio')).toHaveCount(0);
   await expect(page.locator('video')).toHaveAttribute('src', /^blob:/);
   expect(downloads).toBe(2);
 });
@@ -1450,4 +1465,203 @@ test('continuing a joined quiz ignores an absent composite review and starts the
   await expect(page.getByRole('heading', { name: 'Первый вопрос', exact: true })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
   expect(invalidReviewRequests).toEqual([]);
+});
+
+test('responsive catalog, results and studio fit narrow phones through large desktops', async ({
+  page,
+}) => {
+  await mockApp(page, { admin: true, published: true, completed: true, reviewed: true });
+  for (const [path, heading] of [
+    ['/', 'Выберите квиз'],
+    ['/results', 'Результаты'],
+    ['/admin/quizzes', 'Студия квизов'],
+    ['/admin/check', 'Проверка ответов'],
+  ]) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Выйти' })).toBeVisible();
+    const ready =
+      path === '/'
+        ? page.getByText('Ваш результат')
+        : path === '/results'
+          ? page.getByRole('heading', { name: 'Итоговые результаты' })
+          : path === '/admin/quizzes'
+            ? page.getByRole('heading', { name: 'Настройки квиза' })
+            : page.getByRole('combobox');
+    await expect(ready).toBeVisible();
+    for (const width of [320, 360, 390, 600, 760, 768, 820, 960, 1024, 1280, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 800 });
+      expect
+        .soft(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+          `${path} at ${width}px`,
+        )
+        .toBeLessThanOrEqual(width);
+    }
+  }
+});
+
+test('guests never request progress or rankings including direct links', async ({ page }) => {
+  await mockApp(page, { anonymous: true });
+  const actions: string[] = [];
+  page.on('request', (request) => {
+    const action = new URL(request.url()).searchParams.get('action');
+    if (action) actions.push(action);
+  });
+  await page.goto('/');
+  await expect(page.getByRole('link', { name: 'Начать игру' })).toBeVisible();
+  await page.getByRole('navigation').getByRole('link', { name: 'Результаты' }).click();
+  await expect(page.getByRole('link', { name: 'Войти через ВК' })).toHaveAttribute(
+    'href',
+    '/login?returnTo=%2Fresults',
+  );
+  await page.goto('/quiz/test/results');
+  await expect(page.getByRole('link', { name: 'Войти через ВК' })).toBeVisible();
+  expect(actions).toEqual(['quizzes']);
+});
+
+test('session retry restores the account without leaking server diagnostics', async ({ page }) => {
+  await mockApp(page);
+  let failed = false;
+  await page.route('**/api/quiz?action=session', async (route) => {
+    if (failed) return route.fallback();
+    failed = true;
+    await route.fulfill({ status: 503, json: { message: 'SQL internal error private detail' } });
+  });
+  await page.goto('/results');
+  await expect(page.getByRole('alert')).toContainText('Сервис временно недоступен');
+  await expect(page.getByText(/SQL/)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Повторить' }).click();
+  await expect(page.getByRole('heading', { name: 'Итоговые результаты' })).toBeVisible();
+  await expect(page.getByText('Вход через ВК')).toBeVisible();
+});
+
+test('an expired session removes private data and stops authenticated requests', async ({
+  page,
+}) => {
+  await mockApp(page, { completed: true, reviewed: true });
+  let expired = false;
+  await page.route('**/api/quiz?action=session', async (route) => {
+    if (!expired) return route.fallback();
+    await route.fulfill({ json: { admin: false, user: null } });
+  });
+  await page.route('**/api/quiz?action=results&**', async (route) => {
+    if (!expired) return route.fallback();
+    await route.fulfill({ status: 401, json: { message: 'expired' } });
+  });
+  await page.goto('/results');
+  await expect(page.getByRole('heading', { name: 'Ваш результат' })).toBeVisible();
+  expired = true;
+  await page.getByRole('button', { name: 'Обновить' }).click();
+  await expect(page.getByRole('link', { name: 'Войти через ВК' })).toBeVisible();
+  await expect(page.getByText('Посмотреть свои ответы')).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('/api/quiz:player'))).toBeNull();
+});
+
+test('signing out in a second tab clears the private view', async ({ page, context }) => {
+  await mockApp(page, { completed: true, reviewed: true });
+  await page.route('**/api/quiz?action=session', async (route) => {
+    if (route.request().headers()['x-quiz-player-session']) return route.fallback();
+    await route.fulfill({ json: { admin: false, user: null } });
+  });
+  await page.goto('/results');
+  await expect(page.getByRole('heading', { name: 'Ваш результат' })).toBeVisible();
+  const otherPage = await context.newPage();
+  await otherPage.route('**/storage-test', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<main></main>' }),
+  );
+  await otherPage.goto('/storage-test');
+  await otherPage.evaluate(() => localStorage.removeItem('/api/quiz:player'));
+  await expect(page.getByRole('link', { name: 'Войти через ВК' })).toBeVisible();
+  await expect(page.getByText('Посмотреть свои ответы')).toHaveCount(0);
+  await otherPage.close();
+});
+
+test('failed media preview retries without submitting the question form', async ({ page }) => {
+  await openQuestionForm(page);
+  let downloads = 0;
+  let submissions = 0;
+  await page.route('**/api/quiz?**', async (route) => {
+    const action = new URL(route.request().url()).searchParams.get('action');
+    if (action === 'media-upload')
+      return route.fulfill({ json: { id: firstId, url: 'https://media.example.test/upload' } });
+    if (action === 'media-confirm')
+      return route.fulfill({
+        json: { id: firstId, url: 'https://media.example.test/image', content_type: 'image/png' },
+      });
+    if (action === 'question') submissions++;
+    return route.fallback();
+  });
+  await page.route('https://media.example.test/**', async (route) => {
+    if (route.request().url().endsWith('/upload')) return route.fulfill({ body: '' });
+    downloads++;
+    if (downloads === 1) return route.fulfill({ status: 503, body: '' });
+    return route.fulfill({ contentType: 'image/svg+xml', body: questionIllustration(firstId) });
+  });
+  await page
+    .getByLabel('Медиа к вопросу', { exact: true })
+    .setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from('test-image') });
+  await expect(page.getByRole('alert')).toContainText('Не удалось открыть файл');
+  await page.getByRole('button', { name: 'Повторить', exact: true }).click();
+  await expect.poll(() => downloads).toBe(2);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(submissions).toBe(0);
+});
+
+test('logout waits for the final round request after leaving the game', async ({ page }) => {
+  await mockApp(page);
+  let releaseExit: (() => void) | undefined;
+  const waiting = new Promise<void>((resolve) => {
+    releaseExit = resolve;
+  });
+  let exiting = false;
+  let loggedOut = false;
+  await page.route('**/api/quiz?**', async (route) => {
+    const action = new URL(route.request().url()).searchParams.get('action');
+    if (action === 'round-play' && route.request().postDataJSON().operation === 'exit') {
+      exiting = true;
+      await waiting;
+    }
+    if (action === 'logout') loggedOut = true;
+    await route.fallback();
+  });
+  await startRound(page);
+  await page.getByRole('link', { name: 'В каталог', exact: true }).click();
+  await expect.poll(() => exiting).toBe(true);
+  const logout = page.getByRole('button', { name: 'Выйти', exact: true });
+  await logout.click();
+  await expect(logout).toBeDisabled();
+  expect(loggedOut).toBe(false);
+  releaseExit?.();
+  await expect(page.getByRole('link', { name: 'Войти', exact: true })).toBeVisible();
+  expect(loggedOut).toBe(true);
+});
+
+test('the VK profile shows the name and falls back to initials if a photo fails', async ({
+  page,
+}) => {
+  await mockApp(page);
+  const name = 'Александра Александровская';
+  await page.route('**/api/quiz?action=session', (route) =>
+    route.fulfill({
+      json: {
+        admin: false,
+        user: {
+          id: 'user',
+          vk_id: 12345,
+          display_name: name,
+          is_admin: false,
+          avatar: 'https://media.example.test/photo',
+        },
+      },
+    }),
+  );
+  await page.route('https://media.example.test/photo', (route) => route.fulfill({ status: 404 }));
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/');
+  const header = page.getByRole('banner');
+  await expect(header.getByText(name)).toBeVisible();
+  await expect(header.getByText('АА', { exact: true })).toBeVisible();
+  await expect(header.getByRole('button', { name: 'Выйти' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });

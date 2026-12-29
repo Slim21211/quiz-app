@@ -1,49 +1,44 @@
-import { Link } from 'react-router-dom';
-import { useGetQuizzesQuery, useGetMyProgressQuery } from '@/app/api';
+import { useGetSessionQuery, useGetQuizzesQuery, useGetMyProgressQuery } from '@/app/api';
 import { Feedback, errorMessage } from '@/components/Feedback';
 import { QuizCatalogCard } from './QuizCatalogCard';
 import styles from '@/App.module.scss';
 
-const steps = [
-  { title: 'Выберите тему', description: 'Найдите квиз, который вам интересен.' },
-  { title: 'Ответьте на вопросы', description: 'Общий бланк и время на каждый раунд.' },
-  { title: 'Узнайте результат', description: 'Баллы появятся после проверки.' },
-];
-
 export function QuizSelect() {
   const { data: quizzes = [], isLoading, error, refetch } = useGetQuizzesQuery();
+  const session = useGetSessionQuery();
   const progressQuery = useGetMyProgressQuery(undefined, {
+    skip: !session.currentData?.user || !!session.error,
     refetchOnMountOrArgChange: true,
     pollingInterval: 15000,
+    skipPollingIfUnfocused: true,
   });
+  const attempts = new Map(progressQuery.currentData?.map((attempt) => [attempt.quiz_id, attempt]));
   const available = quizzes.filter((quiz) => quiz.is_active);
   return (
     <>
       <section className={styles.catalogIntro} aria-labelledby="catalog-title">
         <div className={styles.sectionHeader}>
-          <div>
-            <span className={styles.eyebrow}>Тематические игры</span>
-            <h1 id="catalog-title">Выберите квиз</h1>
-          </div>
-          <span className={styles.badge}>{available.length} в каталоге</span>
+          <h1 id="catalog-title">Выберите квиз</h1>
+          {!isLoading && !error && (
+            <span className={styles.muted}>{available.length} в каталоге</span>
+          )}
         </div>
-        <ol className={styles.steps} aria-label="Как играть">
-          {steps.map((step, index) => (
-            <li key={step.title}>
-              <span className={styles.stepNumber}>{String(index + 1).padStart(2, '0')}</span>
-              <div>
-                <h2>{step.title}</h2>
-                <p>{step.description}</p>
-              </div>
-            </li>
-          ))}
-        </ol>
+        <p>
+          Одна попытка на квиз. Время ограничено в каждом раунде. Баллы появятся после проверки.
+        </p>
       </section>
+      {session.error && (
+        <Feedback
+          error
+          message="Не удалось проверить вход. Повторите попытку, чтобы увидеть свой прогресс."
+          retry={session.refetch}
+        />
+      )}
       {progressQuery.error && (
         <Feedback error message={errorMessage(progressQuery.error)} retry={progressQuery.refetch} />
       )}
-      {isLoading ? (
-        <Feedback message="Загружаем каталог…" />
+      {isLoading || session.isLoading || progressQuery.isLoading ? (
+        <Feedback loading message="Загружаем каталог…" />
       ) : error ? (
         <Feedback error message={errorMessage(error)} retry={refetch} />
       ) : !available.length ? (
@@ -55,16 +50,11 @@ export function QuizSelect() {
               key={quiz.id}
               quiz={quiz}
               index={index}
-              progress={progressQuery.data?.find((attempt) => attempt.quiz_id === quiz.id)}
-              progressReady={!progressQuery.isLoading && !progressQuery.error}
+              progress={attempts.get(quiz.id)}
+              progressReady={!session.error && !progressQuery.error}
             />
           ))}
         </div>
-      )}
-      {!isLoading && !error && available.length > 0 && (
-        <Link className={styles.catalogResultsLink} to="/results">
-          Все результаты
-        </Link>
       )}
     </>
   );

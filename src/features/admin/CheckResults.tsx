@@ -6,7 +6,7 @@ import {
   useGetParticipantsWithAnswersQuery,
   useCheckAnswerMutation,
 } from '@/app/api';
-import { Feedback, errorMessage } from '@/components/Feedback';
+import { Feedback, Spinner, errorMessage } from '@/components/Feedback';
 import { QuizPicker } from '@/components/QuizPicker';
 import { MediaPreview } from '@/features/rounds/MediaPreview';
 import { answerHint } from '@/lib/answerComparison';
@@ -43,19 +43,18 @@ export function CheckResults() {
   return (
     <>
       <div className={styles.pageHeading}>
-        <span className={styles.eyebrow}>Решение за вами</span>
         <h1>Проверка ответов</h1>
         <p>Учитывайте синонимы, опечатки и смысл ответа. Любую оценку можно изменить.</p>
       </div>
       {loadingQuizzes ? (
-        <Feedback message="Загружаем квизы…" />
+        <Feedback loading message="Загружаем квизы…" />
       ) : quizzesError ? (
         <Feedback error message={errorMessage(quizzesError)} retry={refetchQuizzes} />
       ) : !quizzes.length ? (
         <Feedback message="Сначала создайте квиз." />
       ) : (
         <>
-          <section className={styles.panel}>
+          <div className={styles.toolbar}>
             <QuizPicker
               quizzes={quizzes}
               selected={quizId}
@@ -65,15 +64,15 @@ export function CheckResults() {
                 checking.reset();
               }}
             />
-          </section>
-          <Appeals quizId={quizId} />
+          </div>
+          <Appeals key={quizId} quizId={quizId} />
           {checking.error && <Feedback error message={errorMessage(checking.error)} />}
           {error ? (
             <Feedback error message={errorMessage(error)} retry={refetch} />
           ) : (
             !participant &&
             (isFetching ? (
-              <Feedback message="Загружаем участников…" />
+              <Feedback loading message="Загружаем участников…" />
             ) : !participants.length ? (
               <Feedback message="В этом квизе пока нет участников." />
             ) : (
@@ -97,7 +96,7 @@ export function CheckResults() {
               </div>
             ))
           )}
-          {participant && (
+          {participant && !error && (
             <>
               <div className={styles.sectionHeader}>
                 <div>
@@ -139,6 +138,7 @@ export function CheckResults() {
                             : 'incorrect'
                       }
                     >
+                      {checking.isLoading && checking.originalArgs?.id === answer.id && <Spinner />}
                       <VerdictBadge correct={answer.is_correct} />
                       <h3>
                         {answer.question.order_number}. {answer.question.question_text}
@@ -164,7 +164,7 @@ export function CheckResults() {
                       <div className={styles.actions}>
                         <button
                           className={styles.primary}
-                          disabled={checking.isLoading || answer.is_correct === true}
+                          disabled={isFetching || checking.isLoading || answer.is_correct === true}
                           onClick={() => {
                             void handleCheck(answer.id, true);
                           }}
@@ -173,7 +173,7 @@ export function CheckResults() {
                         </button>
                         <button
                           className={styles.secondary}
-                          disabled={checking.isLoading || answer.is_correct === false}
+                          disabled={isFetching || checking.isLoading || answer.is_correct === false}
                           onClick={() => {
                             void handleCheck(answer.id, false);
                           }}
@@ -183,7 +183,7 @@ export function CheckResults() {
                         {answer.is_correct !== null && (
                           <button
                             className={styles.textButton}
-                            disabled={checking.isLoading}
+                            disabled={isFetching || checking.isLoading}
                             onClick={() => {
                               void handleCheck(answer.id, null);
                             }}

@@ -60,7 +60,12 @@ test('VK access token is verified remotely; client IDs and roles cannot grant ad
       assert.equal(url.searchParams.get('client_id'), '54995882');
       assert.equal(new URLSearchParams(options.body).get('access_token'), 'test-access-token');
       return jsonResponse({
-        user: { user_id: '12345', first_name: 'Verified', last_name: 'User' },
+        user: {
+          user_id: '12345',
+          first_name: 'Verified',
+          last_name: 'User',
+          avatar: 'https://sun9.userapi.com/test.jpg',
+        },
       });
     }
     if (url.pathname.endsWith('/app_users')) {
@@ -91,6 +96,7 @@ test('VK access token is verified remotely; client IDs and roles cannot grant ad
   assert.equal(response.statusCode, 200);
   assert.equal(response.body.admin, false);
   assert.equal(response.body.user.vk_id, 12345);
+  assert.equal(response.body.user.avatar, 'https://sun9.userapi.com/test.jpg');
   assert.ok(response.headers['X-Quiz-Player-Session']);
   assert.ok(calls.includes('/oauth2/user_info'));
 });
@@ -105,4 +111,57 @@ test('a rejected VK token never creates a local user', async (context) => {
   await handler(request('vk-login', 'POST', { access_token: 'forged' }, false), response);
   assert.equal(response.statusCode, 401);
   assert.equal(response.headers['X-Quiz-Player-Session'], undefined);
+});
+
+test('rankings and progress require authentication before database access', async (context) => {
+  const calls = context.mock.method(globalThis, 'fetch', async () => {
+    throw new Error('Unexpected database access');
+  });
+  for (const action of ['results', 'my-progress', 'round-play', 'round-media', 'appeals']) {
+    const response = responseMock();
+    await handler(
+      request(action, action.startsWith('round-') ? 'POST' : 'GET', {}, false),
+      response,
+    );
+    assert.equal(response.statusCode, 401);
+  }
+  assert.equal(calls.mock.callCount(), 0);
+});
+
+test('session responses exclude internal session identifiers', async (context) => {
+  mockDatabase(context, () => {
+    throw new Error('Unexpected query');
+  });
+  const response = responseMock();
+  await handler(request('session'), response);
+  assert.deepEqual(Object.keys(response.body.user).sort(), [
+    'display_name',
+    'id',
+    'is_admin',
+    'vk_id',
+  ]);
+});
+
+test('ranking reads the question count with visibility and returns only public score fields', async (context) => {
+  const paths = [];
+  mockDatabase(context, (url) => {
+    paths.push(url.pathname);
+    if (url.pathname.endsWith('/quizzes')) {
+      assert.match(url.searchParams.get('select'), /questions\(count\)/);
+      return jsonResponse({ is_active: true, questions: [{ count: 1 }] });
+    }
+    assert.ok(url.pathname.endsWith('/participants'));
+    assert.doesNotMatch(url.searchParams.get('select'), /answer_text|vk_id|user_id/);
+    return jsonResponse([
+      {
+        id: 'participant',
+        participant_number: 'Player',
+        answers: [{ is_correct: true, points_awarded: 2 }],
+      },
+    ]);
+  });
+  const response = responseMock();
+  await handler(request('results'), response);
+  assert.equal(response.body.ranked[0].score, 2);
+  assert.equal(paths.length, 2);
 });

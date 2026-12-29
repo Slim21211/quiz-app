@@ -5,13 +5,19 @@ interface SessionStorage {
 }
 
 export interface ApiSessions {
+  readonly version: number;
+  readonly authenticated: boolean;
+  readonly hasToken: boolean;
   prepare(headers: Headers): void;
   capture(headers: Headers): void;
+  verify(signedIn: boolean): boolean;
+  sync(): boolean;
+  clear(): void;
 }
 
-function browserStorage(name: 'localStorage'): SessionStorage | null {
+function browserStorage(): SessionStorage | null {
   try {
-    return typeof window === 'undefined' ? null : window[name];
+    return typeof window === 'undefined' ? null : window.localStorage;
   } catch {
     return null;
   }
@@ -19,40 +25,70 @@ function browserStorage(name: 'localStorage'): SessionStorage | null {
 
 export function createApiSessions(
   endpoint: string,
-  playerStorage: SessionStorage | null = browserStorage('localStorage'),
+  storage: SessionStorage | null = browserStorage(),
 ): ApiSessions {
-  const sessions = [
-    {
-      header: 'X-Quiz-Player-Session',
-      storage: playerStorage,
-      key: `${endpoint}:player`,
-      value: '',
-    },
-  ];
-  for (const session of sessions) {
+  const header = 'X-Quiz-Player-Session';
+  const key = `${endpoint}:player`;
+  let value = '';
+  let version = 0;
+  let authenticated = false;
+  function sync(): boolean {
+    if (!storage) return false;
     try {
-      session.value = session.storage?.getItem(session.key) || '';
+      const current = storage.getItem(key) || '';
+      if (current === value) return false;
+      value = current;
+      authenticated = false;
+      version++;
+      return true;
     } catch {
-      // Keep the current tab usable when browser storage is unavailable.
+      return false;
     }
   }
+  function save(token: string): void {
+    value = token;
+    authenticated = !!token;
+    version++;
+    try {
+      if (value) storage?.setItem(key, value);
+      else storage?.removeItem(key);
+    } catch {
+      // Continue with the in-memory session if browser storage is blocked.
+      storage = null;
+    }
+  }
+  sync();
   return {
+    get version() {
+      return version;
+    },
+    get authenticated() {
+      return authenticated;
+    },
+    get hasToken() {
+      return !!value;
+    },
+    sync,
     prepare(headers) {
-      for (const session of sessions) {
-        if (session.value) headers.set(session.header, session.value);
-      }
+      if (value) headers.set(header, value);
     },
     capture(headers) {
-      for (const session of sessions) {
-        if (!headers.has(session.header)) continue;
-        session.value = headers.get(session.header) || '';
+      if (headers.has(header)) save(headers.get(header) || '');
+    },
+    verify(signedIn) {
+      if (!signedIn && value) {
+        value = '';
         try {
-          if (session.value) session.storage?.setItem(session.key, session.value);
-          else session.storage?.removeItem(session.key);
+          storage?.removeItem(key);
         } catch {
-          // The in-memory session still works until the tab is closed.
+          storage = null;
         }
       }
+      authenticated = signedIn && !!value;
+      return signedIn === authenticated;
+    },
+    clear() {
+      save('');
     },
   };
 }

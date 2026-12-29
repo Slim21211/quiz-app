@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { HttpError, textField, uuidField } from './security.js';
+import { HttpError, requireChangedRow, textField, uuidField } from './security.js';
 import { validateQuestion } from '../shared/questionValidation.js';
 
 const mimeTypes = new Map([
@@ -160,7 +160,7 @@ export async function roundRoutes(action, request, response, database, checked, 
         await database.from('questions').select('id').eq('round_id', roundId).limit(1),
       );
       if (count.length) throw new HttpError(409, 'Сначала удалите вопросы этого раунда.');
-      checked(await database.from('quiz_rounds').delete().eq('id', roundId));
+      await requireChangedRow(database.from('quiz_rounds').delete().eq('id', roundId), checked);
     } else {
       if (!['none', 'bonus', 'points'].includes(body.stake_mode))
         throw new HttpError(400, 'Проверьте режим ставок.');
@@ -172,7 +172,10 @@ export async function roundRoutes(action, request, response, database, checked, 
         stake_mode: body.stake_mode,
       };
       if (request.method === 'PATCH')
-        checked(await database.from('quiz_rounds').update(fields).eq('id', uuidField(body.id)));
+        await requireChangedRow(
+          database.from('quiz_rounds').update(fields).eq('id', uuidField(body.id)),
+          checked,
+        );
       else
         checked(
           await database
@@ -239,7 +242,7 @@ export async function signMedia(database, checked, identifier) {
   return { id: asset.id, url: signed.signedUrl, content_type: asset.content_type };
 }
 
-async function signMediaCollection(database, checked, identifiers) {
+export async function signMediaCollection(database, checked, identifiers) {
   const unique = [...new Set(identifiers)];
   if (!unique.length) return [];
   const assets = checked(

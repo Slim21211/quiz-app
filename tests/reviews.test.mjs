@@ -143,3 +143,44 @@ test('only the verified administrator identity is passed to the decision RPC', a
   );
   assert.equal(response.statusCode, 200);
 });
+
+test('owner review signs unique files together and maps them by path', async (context) => {
+  const calls = [];
+  mockDatabase(context, (url, options) => {
+    calls.push(url.pathname);
+    if (url.pathname.endsWith('/personal_round_review'))
+      return jsonResponse({
+        status: 'ready',
+        answers: [
+          { question: { media_id: 'photo', answer_media_id: 'audio' } },
+          { question: { media_id: 'audio' } },
+        ],
+      });
+    if (url.pathname.endsWith('/media_assets')) {
+      assert.equal(url.searchParams.get('ready'), 'eq.true');
+      return jsonResponse([
+        { id: 'photo', object_path: 'private/photo.png', content_type: 'image/png' },
+        { id: 'audio', object_path: 'private/audio.mp3', content_type: 'audio/mpeg' },
+      ]);
+    }
+    assert.ok(url.pathname.endsWith('/object/sign/quiz-media'));
+    const { paths } = JSON.parse(options.body);
+    assert.deepEqual(paths, ['private/photo.png', 'private/audio.mp3']);
+    return jsonResponse(
+      paths.reverse().map((path) => ({
+        path,
+        signedURL: `/object/sign/quiz-media/${path}?token=limited`,
+        error: null,
+      })),
+    );
+  });
+  const incoming = request('round-result');
+  incoming.query.roundId = roundId;
+  const response = responseMock();
+  await handler(incoming, response);
+  const [first, second] = response.body.answers;
+  assert.match(first.question.media.url, /photo\.png/);
+  assert.match(first.question.answer_media.url, /audio\.mp3/);
+  assert.deepEqual(second.question.media, first.question.answer_media);
+  assert.equal(calls.length, 3);
+});

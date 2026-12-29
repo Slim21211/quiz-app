@@ -2,6 +2,11 @@ import type { QuizResults } from '@/types';
 import styles from '@/App.module.scss';
 
 export function ResultGroups({ results }: { results: QuizResults }) {
+  const ranks = new Map<number, number>();
+  results.ranked.forEach((result, index) => {
+    const score = result.score ?? result.correct_count;
+    if (!ranks.has(score)) ranks.set(score, index + 1);
+  });
   return (
     <div className={styles.resultGroups}>
       <section className={styles.resultSection} aria-labelledby="ranked-title">
@@ -20,11 +25,7 @@ export function ResultGroups({ results }: { results: QuizResults }) {
             </div>
             <ol className={styles.leaderboard} aria-label="Итоговые результаты">
               {results.ranked.map((result) => {
-                const rank =
-                  results.ranked.findIndex(
-                    (item) =>
-                      (item.score ?? item.correct_count) === (result.score ?? result.correct_count),
-                  ) + 1;
+                const rank = ranks.get(result.score ?? result.correct_count) ?? 0;
                 return (
                   <li className={styles.resultRow} key={result.id}>
                     <span

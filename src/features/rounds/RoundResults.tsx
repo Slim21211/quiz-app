@@ -18,12 +18,12 @@ export function RoundResults({
 }) {
   const review = useGetRoundResultQuery(
     { quizId, roundId },
-    { pollingInterval: 15000, refetchOnMountOrArgChange: true },
+    { pollingInterval: 15000, skipPollingIfUnfocused: true, refetchOnMountOrArgChange: true },
   );
   if (review.error)
     return <Feedback error message={errorMessage(review.error)} retry={review.refetch} />;
   const result = review.currentData;
-  if (!result) return <Feedback message="Проверяем ответы раунда…" />;
+  if (!result) return <Feedback loading message="Проверяем ответы раунда…" />;
   if (result.status !== 'ready')
     return (
       <Feedback

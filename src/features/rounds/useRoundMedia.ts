@@ -95,7 +95,8 @@ export function useRoundMedia(quizId: string, visitId: string, roundId?: string)
           visit_id: visitId,
           round_id: roundId,
         }).unwrap();
-        if (controller.signal.aborted || manifest.round_id !== roundId) return false;
+        if (controller.signal.aborted || manifest.round_id !== roundId)
+          throw new Error('Round media unavailable');
         const media = [...new Map(manifest.media.map((asset) => [asset.id, asset])).values()];
         setState({
           ...empty,

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useDispatch } from 'react-redux';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { api, useGetQuizzesQuery, useGetResultsQuery } from '@/app/api';
-import { Feedback, errorMessage } from '@/components/Feedback';
+import { Feedback, Spinner, errorMessage } from '@/components/Feedback';
 import { QuizPicker } from '@/components/QuizPicker';
 import { ResultGroups } from './ResultGroups';
 import { PersonalResults } from './PersonalResults';
@@ -28,16 +28,22 @@ export function Results() {
     isFetching,
     error,
     refetch,
-  } = useGetResultsQuery(quiz?.id || '', { skip: !quiz, pollingInterval: 15000 });
+  } = useGetResultsQuery(quiz?.id || '', {
+    skip: !quiz,
+    pollingInterval: 15000,
+    skipPollingIfUnfocused: true,
+  });
   return (
     <>
       <div className={styles.pageHeading}>
-        <span className={styles.eyebrow}>Результаты игры</span>
         <h1>Результаты</h1>
-        <p>Один верный ответ — один балл. При равных баллах участники делят место.</p>
+        <p>
+          Место зависит от суммы баллов с учётом ставок. Участники с одинаковым результатом делят
+          место.
+        </p>
       </div>
       {isLoading ? (
-        <Feedback message="Загружаем квизы…" />
+        <Feedback loading message="Загружаем квизы…" />
       ) : quizzesError ? (
         <Feedback error message={errorMessage(quizzesError)} retry={refetchQuizzes} />
       ) : !quiz ? (
@@ -61,14 +67,14 @@ export function Results() {
               onClick={() => dispatch(api.util.invalidateTags(['Answer', 'Progress']))}
               disabled={isFetching}
             >
-              Обновить
+              {isFetching && <Spinner />} Обновить
             </button>
           </div>
           <PersonalResults key={quiz.id} quizId={quiz.id} />
           {error ? (
             <Feedback error message={errorMessage(error)} retry={refetch} />
           ) : !results ? (
-            <Feedback message="Загружаем результаты…" />
+            <Feedback loading message="Загружаем результаты…" />
           ) : (
             <ResultGroups results={results} />
           )}

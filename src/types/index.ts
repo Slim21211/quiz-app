@@ -109,7 +109,13 @@ export type PersonalReview =
 
 export interface UserSession {
   admin: boolean;
-  user: { id: string; vk_id: number; display_name: string; is_admin: boolean } | null;
+  user: {
+    id: string;
+    vk_id: number;
+    display_name: string;
+    avatar?: string;
+    is_admin: boolean;
+  } | null;
 }
 
 export interface AnswerAppeal {

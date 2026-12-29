@@ -61,6 +61,7 @@ function ActiveRound({ quizId }: { quizId: string }) {
   if (!state)
     return (
       <Feedback
+        loading={!session.error}
         error={!!session.error}
         message={session.error || 'Готовим квиз…'}
         retry={
@@ -302,7 +303,7 @@ function RoundClock({
 export function RoundPlay() {
   const { slug } = useParams();
   const quizzes = useGetQuizzesQuery();
-  if (quizzes.isLoading) return <Feedback message="Загружаем квиз…" />;
+  if (quizzes.isLoading) return <Feedback loading message="Загружаем квиз…" />;
   if (quizzes.error)
     return <Feedback error message={errorMessage(quizzes.error)} retry={quizzes.refetch} />;
   const quiz = quizzes.data?.find((item) => item.slug === slug && item.is_active);

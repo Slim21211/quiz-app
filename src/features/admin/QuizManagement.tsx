@@ -5,7 +5,7 @@ import { useUpdateQuizMutation } from '@/app/api';
 import { useResetOwnTestMutation } from '@/features/rounds/api';
 import { RoundEditor } from '@/features/rounds/RoundEditor';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { Feedback, errorMessage } from '@/components/Feedback';
+import { Feedback, Spinner, errorMessage } from '@/components/Feedback';
 import styles from '@/App.module.scss';
 import layout from './QuizManagement.module.scss';
 
@@ -22,10 +22,11 @@ function QuizNameForm({ quiz, onSaved }: { quiz: Quiz; onSaved: () => void }) {
     }
   }
   return (
-    <form className={styles.stack} onSubmit={submit}>
+    <form className={layout.nameForm} onSubmit={submit}>
       <label className={styles.field}>
         Название квиза
         <input
+          disabled={state.isLoading}
           required
           maxLength={120}
           value={name}
@@ -38,13 +39,13 @@ function QuizNameForm({ quiz, onSaved }: { quiz: Quiz; onSaved: () => void }) {
         className={styles.secondary}
         disabled={state.isLoading || !name.trim() || name.trim() === quiz.name}
       >
-        Сохранить название
+        {state.isLoading && <Spinner />} Сохранить название
       </button>
     </form>
   );
 }
 
-export function QuizManagement({ quiz }: { quiz: Quiz }) {
+export function QuizManagement({ quiz, refreshing }: { quiz: Quiz; refreshing: boolean }) {
   const [update, updating] = useUpdateQuizMutation();
   const [reset, resetting] = useResetOwnTestMutation();
   const [confirmEdit, setConfirmEdit] = useState(false);
@@ -53,7 +54,7 @@ export function QuizManagement({ quiz }: { quiz: Quiz }) {
   const participants = quiz.participant_count || 0;
   const locked = participants > 0;
   const ownTest = quiz.can_reset_test_attempt === true;
-  const busy = updating.isLoading || resetting.isLoading;
+  const busy = updating.isLoading || resetting.isLoading || refreshing;
   async function togglePublication(): Promise<void> {
     setError('');
     setMessage('');
@@ -73,7 +74,7 @@ export function QuizManagement({ quiz }: { quiz: Quiz }) {
       if (ownTest) await reset(quiz.id).unwrap();
       setMessage(
         ownTest
-          ? 'Твоё тестовое прохождение сброшено. Можно изменить раунды и вопросы.'
+          ? 'Ваше тестовое прохождение сброшено. Можно изменить раунды и вопросы.'
           : 'Квиз скрыт. Можно изменить раунды и вопросы.',
       );
     } catch (requestError) {
@@ -87,8 +88,8 @@ export function QuizManagement({ quiz }: { quiz: Quiz }) {
         title={ownTest ? 'Сбросить тест и редактировать?' : 'Перейти к редактированию?'}
         message={
           ownTest
-            ? 'Квиз будет скрыт из каталога. Твоё тестовое прохождение и его ответы будут удалены. Вопросы и медиа останутся. После правок квиз можно опубликовать снова.'
-            : 'Квиз будет скрыт из каталога на время правок. После изменения вопросов опубликуй его снова.'
+            ? 'Квиз будет скрыт из каталога. Ваше тестовое прохождение и его ответы будут удалены. Вопросы и медиа останутся. После правок квиз можно опубликовать снова.'
+            : 'Квиз будет скрыт из каталога на время правок. После изменения вопросов опубликуйте его снова.'
         }
         confirmLabel={ownTest ? 'Сбросить и открыть' : 'Редактировать'}
         onCancel={() => setConfirmEdit(false)}
@@ -101,7 +102,10 @@ export function QuizManagement({ quiz }: { quiz: Quiz }) {
       <section className={`${styles.panel} ${layout.layout}`}>
         <div className={styles.sectionHeader}>
           <h2>Настройки квиза</h2>
-          <span className={styles.badge}>{quiz.is_active ? 'Опубликован' : 'Скрыт'}</span>
+          <span className={styles.badge}>
+            {busy && <Spinner />}
+            {quiz.is_active ? 'Опубликован' : 'Скрыт'}
+          </span>
         </div>
         <QuizNameForm
           key={`${quiz.id}:${quiz.name}`}
@@ -148,12 +152,12 @@ export function QuizManagement({ quiz }: { quiz: Quiz }) {
         <Feedback
           message={
             ownTest
-              ? 'Вопросы заблокированы твоим тестовым прохождением. Сбрось его с помощью кнопки выше, чтобы продолжить редактирование.'
+              ? 'Вопросы заблокированы вашим тестовым прохождением. Сбросьте его с помощью кнопки выше, чтобы продолжить редактирование.'
               : `Прохождений: ${participants}. Есть результаты других участников, поэтому раунды и вопросы зафиксированы. Название и видимость квиза можно менять.`
           }
         />
       ) : quiz.is_active ? (
-        <Feedback message="Для правки раундов и вопросов нажми «Редактировать». На время изменений квиз будет скрыт из каталога." />
+        <Feedback message="Для правки раундов и вопросов нажмите «Редактировать». На время изменений квиз будет скрыт из каталога." />
       ) : (
         <RoundEditor key={quiz.id} quizId={quiz.id} />
       )}

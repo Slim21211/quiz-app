@@ -58,3 +58,33 @@ BEGIN
   IF has_function_privilege('anon','public.round_turn(uuid,uuid,uuid,text,uuid,jsonb,integer,text)','EXECUTE') OR has_table_privilege('authenticated','public.app_users','SELECT') THEN RAISE EXCEPTION 'Client bypass exists'; END IF;
 END $$;
 ROLLBACK;
+
+-- Both client roles must go through the application API, including after an upgrade.
+DO $$
+DECLARE
+  client_role TEXT;
+  relation_name TEXT;
+  routine_id OID;
+BEGIN
+  FOREACH client_role IN ARRAY ARRAY['anon','authenticated'] LOOP
+    FOREACH relation_name IN ARRAY ARRAY['app_users','app_sessions','participants','answers',
+      'questions','quizzes','quiz_rounds','round_attempts','answer_appeals','media_assets',
+      'shown_questions','request_limits'] LOOP
+      IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = ('public.' || relation_name)::regclass)
+        OR has_table_privilege(client_role, 'public.' || relation_name, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
+        OR has_any_column_privilege(client_role, 'public.' || relation_name, 'SELECT,INSERT,UPDATE') THEN
+        RAISE EXCEPTION 'Unexpected client access for % on %', client_role, relation_name;
+      END IF;
+    END LOOP;
+    FOR routine_id IN SELECT oid FROM pg_proc WHERE pronamespace = 'public'::regnamespace
+      AND proname IN ('round_turn','quiz_turn','create_round_quiz','personal_round_review',
+        'submit_answer_appeal','resolve_answer_appeal','consume_rate_limit') LOOP
+      IF has_function_privilege(client_role, routine_id, 'EXECUTE') THEN
+        RAISE EXCEPTION 'Unexpected client access to %', routine_id::regprocedure;
+      END IF;
+    END LOOP;
+  END LOOP;
+  IF NOT EXISTS (SELECT 1 FROM storage.buckets WHERE id = 'quiz-media' AND public IS FALSE) THEN
+    RAISE EXCEPTION 'Private media bucket required';
+  END IF;
+END $$;

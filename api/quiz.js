@@ -1,5 +1,5 @@
 import { reviewRoutes, signReviewMedia } from '../server/reviews.js';
-import { resolveUser, loginVk } from '../server/vk-auth.js';
+import { resolveUser, loginVk, sessionProfile } from '../server/vk-auth.js';
 import { roundRoutes, questionFields } from '../server/rounds.js';
 import { resetOwnQuizAttempt } from '../server/quiz-admin.js';
 import { MAX_JSON_BYTES } from '../server/limits.js';
@@ -13,6 +13,7 @@ import {
   HttpError,
   sessionSecret,
   requireSameOrigin,
+  requireChangedRow,
   textField,
   uuidField,
 } from '../server/security.js';
@@ -20,7 +21,7 @@ import {
 function database() {
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) throw new HttpError(503, 'База данных сервера не настроена.');
+  if (!url || !key) throw new HttpError(503, 'Сервис временно недоступен. Попробуйте позже.');
   return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
@@ -59,15 +60,12 @@ function checked(result) {
         'Invalid draft': 'Бланк слишком большой или имеет неверный формат.',
         'Invalid answer': 'Проверьте ответы: одна строка до 2000 символов, ставка 0, 1 или 2.',
       };
-      const message =
-        messages[result.error.message] ||
-        'Не удалось изменить квиз. Обновите страницу и проверьте настройки.';
+      const message = Object.hasOwn(messages, result.error.message)
+        ? messages[result.error.message]
+        : 'Не удалось изменить квиз. Обновите страницу и проверьте настройки.';
       throw new HttpError(409, message);
     }
-    throw new HttpError(
-      503,
-      'Не удалось выполнить запрос к базе. Проверьте настройку и SQL-обновление.',
-    );
+    throw new HttpError(503, 'Не удалось получить или сохранить данные. Повторите попытку позже.');
   }
   return result.data;
 }
@@ -84,7 +82,7 @@ async function readRows(query) {
   }
 }
 
-async function rateLimit(request, response, category, limit, windowSeconds, playerId) {
+async function rateLimit(supabase, request, response, category, limit, windowSeconds, playerId) {
   // Vercel overwrites x-forwarded-for at its edge. Local requests use the socket.
   const address =
     request.runtime === 'supabase'
@@ -100,7 +98,7 @@ async function rateLimit(request, response, category, limit, windowSeconds, play
     .update(`${category}:${address}`)
     .digest('hex');
   const allowed = checked(
-    await database().rpc('consume_rate_limit', {
+    await supabase.rpc('consume_rate_limit', {
       p_key: fingerprint,
       p_limit: limit,
       p_window: windowSeconds,
@@ -159,17 +157,19 @@ export default async function handler(request, response) {
       throw new HttpError(413, 'Слишком большой запрос.');
     const supabase = database();
     if (action === 'vk-login') {
-      await rateLimit(request, response, 'vk-login', 100, 60);
+      await rateLimit(supabase, request, response, 'vk-login', 100, 60);
       return response.json(await loginVk(request, response, supabase, checked));
     }
     const user = await resolveUser(request, supabase, checked);
     const admin = user?.is_admin === true;
-    if (action === 'session') return response.json({ admin, user });
+    if (action === 'session') return response.json({ admin, user: sessionProfile(user) });
     if (action === 'logout') {
       if (user) checked(await supabase.from('app_sessions').delete().eq('id', user.session_id));
       response.setHeader('X-Quiz-Player-Session', '');
       return response.json({ success: true });
     }
+    if (!user && action !== 'quizzes')
+      throw new HttpError(401, 'Войдите через ВК, чтобы продолжить.');
     if (
       [
         'rounds',
@@ -181,7 +181,7 @@ export default async function handler(request, response) {
         'media-preview',
       ].includes(action)
     ) {
-      await rateLimit(request, response, 'round', 300, 60, user?.id);
+      await rateLimit(supabase, request, response, 'round', 300, 60, user?.id);
       return await roundRoutes(action, request, response, supabase, checked, user);
     }
     if (
@@ -193,6 +193,7 @@ export default async function handler(request, response) {
       throw new HttpError(403, 'Доступ только для организатора.');
     if (['round-result', 'answer-appeal', 'appeals', 'resolve-appeal'].includes(action)) {
       await rateLimit(
+        supabase,
         request,
         response,
         action === 'answer-appeal' ? 'appeal' : 'results',
@@ -203,24 +204,23 @@ export default async function handler(request, response) {
       return await reviewRoutes(action, request, response, supabase, checked, user, readRows);
     }
     if (action === 'quiz-test-reset') {
-      await rateLimit(request, response, 'test-reset', 10, 60, user.id);
+      await rateLimit(supabase, request, response, 'test-reset', 10, 60, user.id);
       return response.json(
         await resetOwnQuizAttempt(supabase, checked, uuidField(body.quiz_id), user.id),
       );
     }
-    const reviewPlayer = action === 'my-review' ? user : null;
-    if (action === 'my-review' && !reviewPlayer)
-      throw new HttpError(401, 'Войдите через ВК, чтобы посмотреть свои ответы.');
     if (action === 'review-count') {
-      const result = await supabase
-        .from('answers')
-        .select('id', { count: 'exact', head: true })
-        .is('is_correct', null);
+      const [result, appeals] = await Promise.all([
+        supabase
+          .from('answers')
+          .select('id', { count: 'exact', head: true })
+          .is('is_correct', null),
+        supabase
+          .from('answer_appeals')
+          .select('id', { count: 'exact', head: true })
+          .eq('status', 'pending'),
+      ]);
       checked(result);
-      const appeals = await supabase
-        .from('answer_appeals')
-        .select('id', { count: 'exact', head: true })
-        .eq('status', 'pending');
       checked(appeals);
       return response.json({ count: (result.count || 0) + (appeals.count || 0) });
     }
@@ -233,7 +233,7 @@ export default async function handler(request, response) {
             'answers(id, answer_text, is_correct, points_awarded, stake, check_method, appeal:answer_appeals(id,status,reason,decision_note), question:questions(id, question_text, correct_answer, explanation, order_number, options, media_id, answer_media_id)), quiz:quizzes!inner(is_active, questions(count))',
           )
           .eq('quiz_id', uuidField(request.query.quizId))
-          .eq('user_id', reviewPlayer.id)
+          .eq('user_id', user.id)
           .eq('quiz.is_active', true)
           .maybeSingle(),
       );
@@ -268,20 +268,21 @@ export default async function handler(request, response) {
     if (action === 'quizzes') {
       let query = supabase
         .from('quizzes')
-        .select(admin ? '*, questions(count), participants(count)' : '*, questions(count)')
+        .select(
+          `id,name,slug,is_active,created_at,questions(count)${admin ? ',participants(count)' : ''}`,
+        )
         .order('created_at', { ascending: false })
         .order('id');
       if (!admin) query = query.eq('is_active', true);
-      const quizzes = await readRows(query);
-      const ownQuizIds = admin
-        ? new Set(
-            (
-              await readRows(
-                supabase.from('participants').select('quiz_id').eq('user_id', user.id).order('id'),
-              )
-            ).map((participant) => participant.quiz_id),
-          )
-        : new Set();
+      const [quizzes, attempts] = await Promise.all([
+        readRows(query),
+        admin
+          ? readRows(
+              supabase.from('participants').select('quiz_id').eq('user_id', user.id).order('id'),
+            )
+          : [],
+      ]);
+      const ownQuizIds = new Set(attempts.map((participant) => participant.quiz_id));
       return response.json(
         quizzes.map(({ questions, participants, ...quiz }) => ({
           ...quiz,
@@ -343,11 +344,17 @@ export default async function handler(request, response) {
     }
     if (action === 'question') {
       if (request.method === 'DELETE') {
-        checked(await supabase.from('questions').delete().eq('id', uuidField(body.id)));
+        await requireChangedRow(
+          supabase.from('questions').delete().eq('id', uuidField(body.id)),
+          checked,
+        );
       } else {
         const fields = questionFields(body);
         if (request.method === 'PATCH') {
-          checked(await supabase.from('questions').update(fields).eq('id', uuidField(body.id)));
+          await requireChangedRow(
+            supabase.from('questions').update(fields).eq('id', uuidField(body.id)),
+            checked,
+          );
         } else {
           const quizId = uuidField(body.quiz_id);
           const latest = checked(
@@ -373,14 +380,15 @@ export default async function handler(request, response) {
       if (request.method === 'PATCH') {
         if (body.is_correct !== null && typeof body.is_correct !== 'boolean')
           throw new HttpError(400, 'Некорректная оценка.');
-        checked(
-          await supabase
+        await requireChangedRow(
+          supabase
             .from('answers')
             .update({
               is_correct: body.is_correct,
               check_method: body.is_correct === null ? null : 'manual',
             })
             .eq('id', uuidField(body.id)),
+          checked,
         );
         return response.json({ success: true });
       }
@@ -403,7 +411,10 @@ export default async function handler(request, response) {
     }
     if (action === 'results') {
       const quizId = uuidField(request.query.quizId);
-      const quizQuery = supabase.from('quizzes').select('id, is_active').eq('id', quizId);
+      const quizQuery = supabase
+        .from('quizzes')
+        .select('id, is_active, questions(count)')
+        .eq('id', quizId);
       const quiz = checked(await quizQuery.maybeSingle());
       if (!quiz) throw new HttpError(404, 'Квиз не найден.');
       if (!quiz.is_active && !admin) throw new HttpError(404, 'Квиз недоступен.');
@@ -415,23 +426,16 @@ export default async function handler(request, response) {
           .order('created_at')
           .order('id'),
       );
-      const countResult = await supabase
-        .from('questions')
-        .select('id', { count: 'exact', head: true })
-        .eq('quiz_id', quizId);
-      checked(countResult);
-      return response.json(groupResults(participants, countResult.count || 0));
+      return response.json(groupResults(participants, quiz.questions[0]?.count || 0));
     }
     if (action === 'my-progress') {
-      const player = user;
-      if (!player) return response.json([]);
       const participants = await readRows(
         supabase
           .from('participants')
           .select(
             'quiz_id, answers(question_id, is_correct, points_awarded), quiz:quizzes!inner(is_active, questions(count))',
           )
-          .eq('user_id', player.id)
+          .eq('user_id', user.id)
           .eq('quiz.is_active', true)
           .order('id'),
       );
@@ -456,9 +460,10 @@ export default async function handler(request, response) {
     const status = error instanceof HttpError ? error.status : 500;
     // Never log request bodies, database errors or credentials.
     if (status === 500) console.error('Quiz request failed');
+    const userFacing = error instanceof HttpError && [400, 404, 409, 413].includes(status);
     return response.status(status).json({
-      message:
-        error instanceof HttpError ? error.message : 'Ошибка сервера. Повторите запрос позже.',
+      ...(userFacing ? { kind: 'quiz' } : {}),
+      message: status >= 500 ? 'Сервис временно недоступен. Попробуйте позже.' : error.message,
       ...(error instanceof HttpError && error.fieldErrors
         ? { field_errors: error.fieldErrors }
         : {}),

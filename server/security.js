@@ -30,8 +30,8 @@ export function signSession(payload, secret = sessionSecret()) {
 
 export function readSession(value, secret = sessionSecret(), now = Date.now()) {
   if (typeof value !== 'string') return null;
-  const [encoded, signature, extra] = value.split('.');
-  if (!encoded || !signature || extra) return null;
+  const [encoded, signature, ...extra] = value.split('.');
+  if (!encoded || !signature || extra.length) return null;
   const expected = createHmac('sha256', secret).update(encoded).digest('base64url');
   if (!equalSecrets(signature, expected)) return null;
   try {
@@ -76,7 +76,13 @@ export function uuidField(value) {
     typeof value !== 'string' ||
     !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
   ) {
-    throw new HttpError(400, 'Некорректный идентификатор.');
+    throw new HttpError(400, 'Не удалось найти выбранные данные. Обновите страницу.');
   }
   return value;
+}
+
+export async function requireChangedRow(query, checked) {
+  const changed = checked(await query.select('id'));
+  if (changed?.length !== 1)
+    throw new HttpError(409, 'Запись больше недоступна. Обновите страницу и проверьте изменения.');
 }

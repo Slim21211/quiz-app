@@ -1,7 +1,32 @@
 .layout {
   display: grid;
-  gap: 24px;
+  gap: 16px;
+  min-width: 0;
+  h2 {
+    margin: 0;
+  }
 }
-.layout h2 {
-  margin-bottom: 0;
+.nameForm {
+  display: grid;
+  gap: 8px 16px;
+  align-items: end;
+  grid-template-columns: minmax(0, 1fr) auto;
+  > button {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  > p,
+  > div {
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
+  }
+}
+@media (max-width: 600px) {
+  .nameForm {
+    grid-template-columns: minmax(0, 1fr);
+    > button {
+      grid-area: auto;
+      justify-self: start;
+    }
+  }
 }

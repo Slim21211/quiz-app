@@ -6,7 +6,40 @@ interface LoginTransaction {
   created: number;
   returnTo: string;
 }
-const transactionKey = 'quizroom:vk:transaction';
+const transactionPrefix = 'quizroom:vk:transaction:';
+const transactionLifetime = 600000;
+function transactionKey(state: string): string {
+  return transactionPrefix + state;
+}
+function returnPath(path: string): string {
+  if (
+    !path.startsWith('/') ||
+    path.startsWith('//') ||
+    path.includes('\\') ||
+    /[\t\r\n]/.test(path)
+  )
+    return '/';
+  return path;
+}
+function clearExpiredTransactions(): void {
+  for (const key of Object.keys(localStorage)) {
+    if (!key.startsWith(transactionPrefix)) continue;
+    try {
+      const transaction: unknown = JSON.parse(localStorage.getItem(key) || 'null');
+      if (
+        transaction &&
+        typeof transaction === 'object' &&
+        'created' in transaction &&
+        typeof transaction.created === 'number' &&
+        Date.now() - transaction.created < transactionLifetime
+      )
+        continue;
+    } catch {
+      // Ignore incomplete login attempts.
+    }
+    localStorage.removeItem(key);
+  }
+}
 const pending = new Map<string, Promise<string>>();
 export const vkRedirectUrl =
   import.meta.env.VITE_VK_REDIRECT_URL || 'https://quiz.elvada.ru/auth/vk';
@@ -34,18 +67,16 @@ export function beginLogin(returnTo: string): LoginTransaction {
     state: crypto.randomUUID(),
     verifier,
     created: Date.now(),
-    returnTo:
-      returnTo.startsWith('/') && !returnTo.startsWith('//') && !returnTo.includes('\\')
-        ? returnTo
-        : '/',
+    returnTo: returnPath(returnTo),
   };
-  localStorage.setItem(transactionKey, JSON.stringify(transaction));
+  clearExpiredTransactions();
+  localStorage.setItem(transactionKey(transaction.state), JSON.stringify(transaction));
   configure(transaction);
   return transaction;
 }
 
 function storedTransaction(state: string): LoginTransaction {
-  const value: unknown = JSON.parse(localStorage.getItem(transactionKey) || 'null');
+  const value: unknown = JSON.parse(localStorage.getItem(transactionKey(state)) || 'null');
   if (
     !value ||
     typeof value !== 'object' ||
@@ -55,7 +86,7 @@ function storedTransaction(state: string): LoginTransaction {
     typeof value.verifier !== 'string' ||
     !('created' in value) ||
     typeof value.created !== 'number' ||
-    Date.now() - value.created > 600000 ||
+    Date.now() - value.created > transactionLifetime ||
     !('returnTo' in value) ||
     typeof value.returnTo !== 'string'
   )
@@ -64,31 +95,41 @@ function storedTransaction(state: string): LoginTransaction {
     state,
     verifier: value.verifier,
     created: value.created,
-    returnTo:
-      value.returnTo.startsWith('/') &&
-      !value.returnTo.startsWith('//') &&
-      !value.returnTo.includes('\\')
-        ? value.returnTo
-        : '/',
+    returnTo: returnPath(value.returnTo),
   };
 }
 
-export function exchangeLogin(code: string, deviceId: string, state: string): Promise<string> {
-  const existing = pending.get(code);
+export async function exchangeLogin(
+  code: string,
+  deviceId: string,
+  state: string,
+): Promise<string> {
+  const transaction = storedTransaction(state);
+  const existing = pending.get(state);
   if (existing) return existing;
   const exchange = (async () => {
-    const transaction = storedTransaction(state);
     configure(transaction);
-    const tokens = await VKID.Auth.exchangeCode(code, deviceId, transaction.verifier);
-    return tokens.access_token;
-  })();
-  pending.set(code, exchange);
+    let timeout: number | undefined;
+    try {
+      const tokens = await Promise.race([
+        VKID.Auth.exchangeCode(code, deviceId, transaction.verifier),
+        new Promise<never>((_resolve, reject) => {
+          timeout = window.setTimeout(() => reject(new Error('VK login timed out')), 25000);
+        }),
+      ]);
+      if (!tokens.access_token) throw new Error('Missing VK login response');
+      return tokens.access_token;
+    } finally {
+      window.clearTimeout(timeout);
+    }
+  })().finally(() => pending.delete(state));
+  pending.set(state, exchange);
   return exchange;
 }
 
 export function completeLogin(state: string): string {
   const transaction = storedTransaction(state);
-  localStorage.removeItem(transactionKey);
+  localStorage.removeItem(transactionKey(state));
   return transaction.returnTo;
 }
 
@@ -97,30 +138,60 @@ export function mountOneTap(
   returnTo: string,
   onToken: (token: string, state: string) => Promise<void>,
   onError: () => void,
+  onProgress: (progress: string) => void,
 ): () => void {
   const transaction = beginLogin(returnTo);
+  let active = true;
+  let exchanging = false;
   const widget = new VKID.OneTap();
+  const fail = () => {
+    if (!active) return;
+    active = false;
+    onError();
+  };
+  const timeout = window.setTimeout(fail, 20000);
   widget
     .render({ container, showAlternativeLogin: true })
-    .on(VKID.WidgetEvents.ERROR, onError)
+    .on(VKID.WidgetEvents.ERROR, () => {
+      if (!exchanging) fail();
+    })
+    .on(VKID.WidgetEvents.LOAD, () => {
+      window.clearTimeout(timeout);
+      if (active && !exchanging) onProgress('');
+    })
     .on(
       VKID.OneTapInternalEvents.LOGIN_SUCCESS,
       (payload: { code: string; device_id: string; state?: string }) => {
-        if (payload.state && payload.state !== transaction.state) {
-          onError();
+        if (!active || exchanging) return;
+        window.clearTimeout(timeout);
+        if (
+          !payload.code ||
+          !payload.device_id ||
+          (payload.state && payload.state !== transaction.state)
+        ) {
+          fail();
           return;
         }
+        exchanging = true;
+        onProgress('Подтверждаем вход…');
         void exchangeLogin(payload.code, payload.device_id, transaction.state)
-          .then((token) => onToken(token, transaction.state))
-          .catch(onError);
+          .then((token) => (active ? onToken(token, transaction.state) : undefined))
+          .catch(fail);
       },
     );
   return () => {
+    active = false;
+    window.clearTimeout(timeout);
     void widget.close();
   };
 }
 
-export function callbackParameters(): { code: string; deviceId: string; state: string } {
+export function callbackParameters(): {
+  code: string;
+  deviceId: string;
+  state: string;
+  returnTo: string;
+} {
   const parameters = new URLSearchParams(location.search);
   const fragment = new URLSearchParams(location.hash.slice(1));
   for (const [key, value] of fragment) if (!parameters.has(key)) parameters.set(key, value);
@@ -136,6 +207,6 @@ export function callbackParameters(): { code: string; deviceId: string; state: s
   const deviceId = parameters.get('device_id');
   const state = parameters.get('state');
   if (!code || !deviceId || !state) throw new Error('ВК не передал данные входа. Начните заново.');
-  storedTransaction(state);
-  return { code, deviceId, state };
+  const { returnTo } = storedTransaction(state);
+  return { code, deviceId, state, returnTo };
 }

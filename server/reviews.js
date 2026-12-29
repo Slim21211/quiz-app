@@ -1,16 +1,27 @@
 import { HttpError, textField, uuidField } from './security.js';
-import { signMedia } from './rounds.js';
+import { signMedia, signMediaCollection } from './rounds.js';
 
 export async function signReviewMedia(database, checked, answers) {
-  for (const answer of answers) {
-    if (answer.question.media_id)
-      answer.question.media = await signMedia(database, checked, answer.question.media_id);
-    if (answer.question.answer_media_id)
-      answer.question.answer_media = await signMedia(
-        database,
-        checked,
-        answer.question.answer_media_id,
-      );
+  const identifiers = [
+    ...new Set(
+      answers.flatMap(({ question }) =>
+        [question.media_id, question.answer_media_id].filter(Boolean),
+      ),
+    ),
+  ];
+  const byId = new Map();
+  // Bound the length of the PostgREST filter even for large quizzes.
+  for (let offset = 0; offset < identifiers.length; offset += 80) {
+    const batch = identifiers.slice(offset, offset + 80);
+    const assets =
+      batch.length === 1
+        ? [await signMedia(database, checked, batch[0])]
+        : await signMediaCollection(database, checked, batch);
+    for (const asset of assets) byId.set(asset.id, asset);
+  }
+  for (const { question } of answers) {
+    if (question.media_id) question.media = byId.get(question.media_id);
+    if (question.answer_media_id) question.answer_media = byId.get(question.answer_media_id);
   }
 }
 

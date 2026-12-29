@@ -12,37 +12,61 @@ import { Provider } from 'react-redux';
 import { store } from './app/store';
 import { useGetSessionQuery, useGetReviewCountQuery, useLogoutMutation } from './app/api';
 import { usePlayViewport } from './hooks/usePlayViewport';
+import { RequestProgress } from './components/RequestProgress';
 import { ScrollToTop } from './components/ScrollToTop';
 import { AdminGate } from './components/AdminGate';
-import { Feedback, errorMessage } from './components/Feedback';
+import { UserGate } from './features/auth/UserGate';
+import { Account } from './features/auth/Account';
+import { Feedback, Spinner, errorMessage } from './components/Feedback';
 import { CreateQuestions } from './features/admin/CreateQuestions';
 import { CheckResults } from './features/admin/CheckResults';
 import { RoundPlay } from './features/rounds/RoundPlay';
 import { lazy, Suspense } from 'react';
 import { Results } from './features/results/Results';
 import { QuizSelect } from './features/quiz/QuizSelect';
-import { finishRoundBeforeLogout } from './features/rounds/roundExit';
 import styles from './App.module.scss';
 
-const Login = lazy(() =>
-  import('./features/auth/Login').then((module) => ({ default: module.Login })),
-);
-const VkCallback = lazy(() =>
-  import('./features/auth/Login').then((module) => ({ default: module.VkCallback })),
-);
+function LoginLoadError() {
+  return (
+    <Feedback
+      error
+      message="Не удалось загрузить форму входа. Проверьте соединение и повторите попытку."
+      retry={() => window.location.reload()}
+    />
+  );
+}
+
+function loadLoginPage(page: 'Login' | 'VkCallback') {
+  return lazy(async () => {
+    try {
+      const module = await import('./features/auth/Login');
+      return { default: module[page] };
+    } catch {
+      return { default: LoginLoadError };
+    }
+  });
+}
+
+const Login = loadLoginPage('Login');
+const VkCallback = loadLoginPage('VkCallback');
 
 function Layout() {
   const { pathname } = useLocation();
   const playingQuiz = /^\/quiz\/[^/]+\/?$/.test(pathname);
   usePlayViewport(playingQuiz);
   const showingQuizResults = /^\/quiz\/[^/]+\/results\/?$/.test(pathname);
-  const { data } = useGetSessionQuery();
+  const session = useGetSessionQuery();
+  const data = session.currentData;
   const reviewCount = useGetReviewCountQuery(undefined, {
-    skip: !data?.admin,
+    skip: playingQuiz || !data?.admin,
     pollingInterval: 15000,
+    skipPollingIfUnfocused: true,
     refetchOnMountOrArgChange: true,
   });
   const [logout, { error, isLoading }] = useLogoutMutation();
+  function signOut(): void {
+    if (!isLoading) void logout();
+  }
   return (
     <div
       className={`${styles.app} ${playingQuiz ? styles.playViewport : ''}`}
@@ -95,43 +119,58 @@ function Layout() {
                           : 'Загружаем число непроверенных ответов'
                     }
                   >
-                    {reviewCount.error
-                      ? '?'
-                      : reviewCount.data
-                        ? reviewCount.data.count > 99
-                          ? '99+'
-                          : reviewCount.data.count
-                        : '…'}
+                    {reviewCount.error ? (
+                      '?'
+                    ) : reviewCount.data ? (
+                      reviewCount.data.count > 99 ? (
+                        '99+'
+                      ) : (
+                        reviewCount.data.count
+                      )
+                    ) : (
+                      <Spinner />
+                    )}
                   </span>
                 )}
               </NavLink>
             </nav>
           )}
-          {!playingQuiz && data?.user && (
-            <button
-              className={styles.textButton}
-              disabled={isLoading}
-              onClick={() => {
-                void finishRoundBeforeLogout().then(() =>
-                  logout()
-                    .unwrap()
-                    .catch(() => {}),
-                );
-              }}
-            >
-              Выйти
-            </button>
-          )}
-          {!playingQuiz && !data?.user && (
-            <Link className={styles.textButton} to="/login">
-              Войти
-            </Link>
-          )}
+          {!playingQuiz &&
+            (session.isLoading ? (
+              <span className={styles.account} role="status" aria-label="Проверяем вход">
+                <Spinner />
+              </span>
+            ) : session.error ? (
+              <button type="button" className={styles.textButton} onClick={session.refetch}>
+                Проверить вход
+              </button>
+            ) : data?.user ? (
+              <Account user={data.user} busy={isLoading} onLogout={signOut} />
+            ) : (
+              <Link
+                className={styles.textButton}
+                to={
+                  pathname === '/' || pathname === '/login' || pathname === '/auth/vk'
+                    ? '/login'
+                    : `/login?returnTo=${encodeURIComponent(pathname)}`
+                }
+              >
+                Войти
+              </Link>
+            ))}
         </div>
+        {!playingQuiz && <RequestProgress />}
       </header>
       <main className={styles.main}>
-        {error && <Feedback error message={errorMessage(error)} />}
-        <Suspense fallback={<Feedback message="Загружаем страницу…" />}>
+        {error && <Feedback error message={errorMessage(error)} retry={signOut} />}
+        {!playingQuiz && reviewCount.error && (
+          <Feedback
+            error
+            message="Не удалось обновить число ответов на проверке."
+            retry={reviewCount.refetch}
+          />
+        )}
+        <Suspense fallback={<Feedback loading message="Загружаем страницу…" />}>
           <Outlet />
         </Suspense>
       </main>
@@ -180,8 +219,22 @@ function App() {
             <Route path="select" element={<Navigate to="/" replace />} />
             <Route path="quiz/main" element={<Navigate to="/quiz/new-year" replace />} />
             <Route path="quiz/:slug" element={<RoundPlay />} />
-            <Route path="quiz/:slug/results" element={<Results />} />
-            <Route path="results" element={<Results />} />
+            <Route
+              path="quiz/:slug/results"
+              element={
+                <UserGate>
+                  <Results />
+                </UserGate>
+              }
+            />
+            <Route
+              path="results"
+              element={
+                <UserGate>
+                  <Results />
+                </UserGate>
+              }
+            />
             <Route path="admin" element={<AdminLayout />}>
               <Route index element={<Navigate to="/admin/quizzes" replace />} />
               <Route path="quizzes" element={<CreateQuestions />} />

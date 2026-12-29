@@ -3,7 +3,7 @@ import type { QuestionField } from '../../../shared/questionValidation.js';
 import { useRef, useState } from 'react';
 import { useUploadMediaMutation, useConfirmMediaMutation, usePreviewMediaQuery } from './api';
 import { Feedback, errorMessage } from '@/components/Feedback';
-import { Media } from './Media';
+import { MediaWithFeedback } from './Media';
 import common from '@/App.module.scss';
 import styles from './QuestionEditor.module.scss';
 
@@ -32,6 +32,7 @@ export function QuestionMediaUpload({
 }) {
   const [preview, setPreview] = useState<MediaAsset | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [failedFile, setFailedFile] = useState<File | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [initialize] = useUploadMediaMutation();
   const [confirm] = useConfirmMediaMutation();
@@ -41,6 +42,7 @@ export function QuestionMediaUpload({
   const label = context === 'answer' ? 'Медиа к правильному ответу' : 'Медиа к вопросу';
 
   async function upload(file: File): Promise<void> {
+    setFailedFile(null);
     setUploading(true);
     onBusyChange(true);
     onError(undefined);
@@ -52,6 +54,8 @@ export function QuestionMediaUpload({
       }).unwrap();
       const response = await fetch(request.url, {
         method: 'PUT',
+        signal: AbortSignal.timeout(180000),
+        credentials: 'omit',
         headers: { 'Content-Type': file.type, 'x-upsert': 'false' },
         body: file,
       });
@@ -60,6 +64,7 @@ export function QuestionMediaUpload({
       setPreview(uploaded);
       onChange(uploaded.id);
     } catch (requestError) {
+      setFailedFile(file);
       onError(`Не удалось загрузить медиа. ${errorMessage(requestError)}`);
     } finally {
       setUploading(false);
@@ -97,12 +102,19 @@ export function QuestionMediaUpload({
           </span>
         )}
       </label>
-      {uploading && <Feedback message="Загружаем медиа…" />}
-      {value && !asset && existing.isFetching && <Feedback message="Загружаем предпросмотр…" />}
+      {failedFile && error && (
+        <button type="button" className={common.secondary} onClick={() => void upload(failedFile)}>
+          Повторить загрузку
+        </button>
+      )}
+      {uploading && <Feedback loading message="Загружаем медиа…" />}
+      {value && !asset && existing.isFetching && (
+        <Feedback loading message="Загружаем предпросмотр…" />
+      )}
       {value && existing.error && !asset && (
         <Feedback error message={errorMessage(existing.error)} retry={existing.refetch} />
       )}
-      {value && asset && <Media asset={asset} context={context} />}
+      {value && asset && <MediaWithFeedback asset={asset} context={context} />}
       {value && (
         <button
           type="button"

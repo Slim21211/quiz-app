@@ -7,6 +7,19 @@ export function registerRoundExit(exit: () => Promise<void>): () => void {
   };
 }
 
+// Navigation unmounts the round before its last request has necessarily finished.
+const pending = new Set<Promise<void>>();
+
+export async function trackRoundCompletion(request: Promise<void>): Promise<void> {
+  pending.add(request);
+  try {
+    await request;
+  } finally {
+    pending.delete(request);
+  }
+}
+
 export async function finishRoundBeforeLogout(): Promise<void> {
   await currentExit?.();
+  await Promise.all(pending);
 }

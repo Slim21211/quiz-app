@@ -2,8 +2,8 @@ import type { PersonalAnswer } from '@/types';
 import { useState } from 'react';
 import { useSubmitAppealMutation } from '@/app/api';
 import { VerdictBadge } from '@/components/VerdictBadge';
-import { Feedback, errorMessage } from '@/components/Feedback';
-import { Media } from '@/features/rounds/Media';
+import { Feedback, Spinner, errorMessage } from '@/components/Feedback';
+import { MediaWithFeedback } from '@/features/rounds/Media';
 import styles from '@/App.module.scss';
 
 export function AnswerReviewCard({ answer }: { answer: PersonalAnswer }) {
@@ -20,7 +20,7 @@ export function AnswerReviewCard({ answer }: { answer: PersonalAnswer }) {
       <h3>
         {answer.question.order_number}. {answer.question.question_text}
       </h3>
-      {answer.question.media && <Media asset={answer.question.media} />}
+      {answer.question.media && <MediaWithFeedback asset={answer.question.media} />}
       {!!answer.question.options?.length && (
         <ul className={styles.reviewOptions}>
           {answer.question.options.map((option, index) => (
@@ -44,7 +44,7 @@ export function AnswerReviewCard({ answer }: { answer: PersonalAnswer }) {
         <p className={styles.hint}>Ответ принят с учётом опечатки.</p>
       )}
       {answer.question.answer_media && (
-        <Media asset={answer.question.answer_media} context="answer" />
+        <MediaWithFeedback asset={answer.question.answer_media} context="answer" />
       )}
       {answer.question.explanation && <p>{answer.question.explanation}</p>}
       {answer.points_awarded !== undefined && <p>Баллы: {answer.points_awarded}</p>}
@@ -97,7 +97,7 @@ export function AnswerReviewCard({ answer }: { answer: PersonalAnswer }) {
             {submission.error && <Feedback error message={errorMessage(submission.error)} />}
             <div className={styles.actions}>
               <button type="submit" className={styles.secondary} disabled={submission.isLoading}>
-                Отправить обращение
+                {submission.isLoading && <Spinner />} Отправить обращение
               </button>
               <button
                 type="button"

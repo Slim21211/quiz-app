@@ -20,6 +20,7 @@ test('signed sessions expire and cannot be changed or signed with another key', 
   assert.equal(readSession(value, secret, 1000)?.id, -1);
   assert.equal(readSession(value, secret, 2000), null);
   assert.equal(readSession(`${value}x`, secret, 1000), null);
+  assert.equal(readSession(`${value}.`, secret, 1000), null);
   assert.equal(readSession(value, `${secret}other`, 1000), null);
   assert.equal(readSession('invalid', secret), null);
 });

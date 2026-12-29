@@ -12,15 +12,15 @@ export const roundsApi = api.injectEndpoints({
   endpoints: (builder) => ({
     rounds: builder.query<QuizRound[], string>({
       query: (quizId) => `?action=rounds&quizId=${encodeURIComponent(quizId)}`,
-      providesTags: ['Question'],
+      providesTags: ['Round'],
     }),
     saveRound: builder.mutation<void, Omit<QuizRound, 'id'> & { id?: string }>({
       query: (body) => ({ url: '?action=round', method: body.id ? 'PATCH' : 'POST', body }),
-      invalidatesTags: ['Question', 'Quiz'],
+      invalidatesTags: ['Round'],
     }),
     deleteRound: builder.mutation<void, string>({
       query: (id) => ({ url: '?action=round', method: 'DELETE', body: { id } }),
-      invalidatesTags: ['Question', 'Quiz'],
+      invalidatesTags: ['Round'],
     }),
     prepareRoundMedia: builder.mutation<
       RoundMediaManifest,
@@ -36,10 +36,10 @@ export const roundsApi = api.injectEndpoints({
         keepalive: body.operation === 'exit',
         timeout: 15000,
       }),
-      invalidatesTags: (_result, _error, body) =>
-        body.operation === 'save' || body.operation === 'state'
-          ? []
-          : ['Quiz', 'Progress', 'Answer', 'ReviewCount'],
+      invalidatesTags: (_result, error, body) => {
+        if (error || ['save', 'state', 'start', 'acknowledge'].includes(body.operation)) return [];
+        return body.operation === 'enter' ? ['Progress'] : ['Progress', 'Answer', 'ReviewCount'];
+      },
     }),
     resetOwnTest: builder.mutation<{ reset_count: number }, string>({
       query: (quiz_id) => ({ url: '?action=quiz-test-reset', method: 'POST', body: { quiz_id } }),

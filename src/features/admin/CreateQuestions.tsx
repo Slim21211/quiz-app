@@ -2,12 +2,12 @@ import type { FormEvent } from 'react';
 import { useState } from 'react';
 import { useGetQuizzesQuery, useCreateQuizMutation } from '@/app/api';
 import { QuizPicker } from '@/components/QuizPicker';
-import { Feedback, errorMessage } from '@/components/Feedback';
+import { Feedback, Spinner, errorMessage } from '@/components/Feedback';
 import { QuizManagement } from './QuizManagement';
 import styles from '@/App.module.scss';
 
 export function CreateQuestions() {
-  const quizzes = useGetQuizzesQuery();
+  const quizzes = useGetQuizzesQuery(undefined, { refetchOnMountOrArgChange: true });
   const [selectedId, setSelectedId] = useState('');
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
@@ -16,6 +16,7 @@ export function CreateQuestions() {
   const selected = quizzes.data?.find((quiz) => quiz.id === selectedId) || quizzes.data?.[0];
   async function createQuiz(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    if (creating.isLoading) return;
     setError('');
     try {
       const quiz = await create({ name, slug }).unwrap();
@@ -32,7 +33,6 @@ export function CreateQuestions() {
         <h1>Студия квизов</h1>
         <p>Раунды, вопросы и медиа. После первого участника содержание фиксируется.</p>
       </div>
-      {error && <Feedback error message={error} />}
       <details className={styles.panel}>
         <summary>Создать квиз</summary>
         <form className={styles.stack} onSubmit={createQuiz}>
@@ -55,27 +55,27 @@ export function CreateQuestions() {
               onChange={(event) => setSlug(event.target.value)}
             />
           </label>
+          {error && <Feedback error message={error} />}
           <button className={styles.primary} disabled={creating.isLoading}>
+            {creating.isLoading && <Spinner />}
             Создать черновик
           </button>
         </form>
       </details>
       {quizzes.isLoading ? (
-        <Feedback message="Загружаем квизы…" />
+        <Feedback loading message="Загружаем квизы…" />
       ) : quizzes.error ? (
         <Feedback error message={errorMessage(quizzes.error)} retry={quizzes.refetch} />
       ) : selected ? (
         <>
-          <section className={styles.panel}>
-            <div className={styles.toolbar}>
-              <QuizPicker
-                quizzes={quizzes.data || []}
-                selected={selected.id}
-                onChange={setSelectedId}
-              />
-            </div>
-          </section>
-          <QuizManagement key={selected.id} quiz={selected} />
+          <div className={styles.toolbar}>
+            <QuizPicker
+              quizzes={quizzes.data || []}
+              selected={selected.id}
+              onChange={setSelectedId}
+            />
+          </div>
+          <QuizManagement key={selected.id} quiz={selected} refreshing={quizzes.isFetching} />
         </>
       ) : (
         <Feedback message="Создайте первый квиз." />

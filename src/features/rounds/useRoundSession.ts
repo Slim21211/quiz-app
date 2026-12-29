@@ -2,7 +2,7 @@ import type { RoundCommand, RoundState, AnswerDraft } from './types';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRoundTurnMutation } from './api';
 import { errorMessage } from '@/components/Feedback';
-import { registerRoundExit } from './roundExit';
+import { registerRoundExit, trackRoundCompletion } from './roundExit';
 
 function canRetry(error: unknown): boolean {
   if (!error || typeof error !== 'object' || !('status' in error)) return false;
@@ -37,7 +37,7 @@ export function useRoundSession(quizId: string) {
   const starting = useRef(false);
   const interrupted = useRef(false);
   const requests = useRef({ sent: 0, applied: 0, pending: 0 });
-  const command = useCallback(
+  const execute = useCallback(
     async function executeCommand(
       operation: RoundCommand['operation'],
       mediaPrepared = false,
@@ -177,6 +177,16 @@ export function useRoundSession(quizId: string) {
       }
     },
     [quizId, visitId, turn],
+  );
+  const command = useCallback(
+    (operation: RoundCommand['operation'], mediaPrepared = false): Promise<void> => {
+      if (operation === 'start' && starting.current) return Promise.resolve();
+      const request = execute(operation, mediaPrepared);
+      return operation === 'start' || operation === 'submit' || operation === 'exit'
+        ? trackRoundCompletion(request)
+        : request;
+    },
+    [execute],
   );
   useEffect(() => {
     if (!entered.current) {

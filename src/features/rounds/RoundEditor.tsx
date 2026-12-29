@@ -3,7 +3,7 @@ import type { QuizRound } from './types';
 import { useState } from 'react';
 import { useGetQuestionsQuery, useDeleteQuestionMutation } from '@/app/api';
 import { useRoundsQuery, useSaveRoundMutation, useDeleteRoundMutation } from './api';
-import { Feedback, errorMessage } from '@/components/Feedback';
+import { Feedback, Spinner, errorMessage } from '@/components/Feedback';
 import { QuestionEditor } from './QuestionEditor';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import common from '@/App.module.scss';
@@ -106,7 +106,7 @@ function RoundSettings({
       </small>
       {saving.error && <Feedback error message={errorMessage(saving.error)} />}
       <button className={common.secondary} disabled={saving.isLoading}>
-        Сохранить раунд
+        {saving.isLoading && <Spinner />} Сохранить раунд
       </button>
     </form>
   );
@@ -123,18 +123,21 @@ export function RoundEditor({ quizId }: { quizId: string }) {
     kind: 'round' | 'question';
     id: string;
   } | null>(null);
-  const [deleteQuestion] = useDeleteQuestionMutation();
-  const [deleteRound] = useDeleteRoundMutation();
+  const [deleteQuestion, deletingQuestion] = useDeleteQuestionMutation();
+  const [deleteRound, deletingRound] = useDeleteRoundMutation();
+  const removing = deletingQuestion.isLoading || deletingRound.isLoading;
+  const busy = removing || questions.isFetching || rounds.isFetching;
   const selected = rounds.data?.find((round) => round.id === selectedId) || rounds.data?.[0];
-  if (rounds.isLoading || questions.isLoading) return <Feedback message="Загружаем раунды…" />;
+  if (rounds.isLoading || questions.isLoading)
+    return <Feedback loading message="Загружаем раунды…" />;
   if (rounds.error || questions.error)
     return (
       <Feedback
         error
         message={errorMessage(rounds.error || questions.error)}
         retry={() => {
-          void rounds.refetch();
-          void questions.refetch();
+          if (rounds.error) void rounds.refetch();
+          if (questions.error) void questions.refetch();
         }}
       />
     );
@@ -155,9 +158,15 @@ export function RoundEditor({ quizId }: { quizId: string }) {
             target.kind === 'round' ? deleteRound(target.id) : deleteQuestion(target.id);
           void request
             .unwrap()
+            .then(() => {
+              setEditing((current) =>
+                target.kind === 'round' || current === target.id ? null : current,
+              );
+            })
             .catch((requestError: unknown) => setError(errorMessage(requestError)));
         }}
       />
+      {removing && <Feedback loading message="Удаляем…" />}
       {error && <Feedback error message={error} />}
       <div className={styles.editorGrid}>
         <aside className={common.panel}>
@@ -166,6 +175,7 @@ export function RoundEditor({ quizId }: { quizId: string }) {
             {rounds.data?.map((round) => (
               <li key={round.id}>
                 <button
+                  disabled={removing}
                   className={round.id === selected?.id ? common.primary : common.secondary}
                   onClick={() => {
                     setSelectedId(round.id);
@@ -202,6 +212,7 @@ export function RoundEditor({ quizId }: { quizId: string }) {
                     onSaved={() => {}}
                   />
                   <button
+                    disabled={busy}
                     className={common.dangerText}
                     onClick={() => {
                       setConfirmation({ kind: 'round', id: selected.id });
@@ -240,11 +251,13 @@ export function RoundEditor({ quizId }: { quizId: string }) {
                           <div className={common.actions}>
                             <button
                               className={common.textButton}
+                              disabled={busy}
                               onClick={() => setEditing(question.id)}
                             >
                               Изменить
                             </button>
                             <button
+                              disabled={busy}
                               className={common.dangerText}
                               onClick={() => {
                                 setConfirmation({ kind: 'question', id: question.id });

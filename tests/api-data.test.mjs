@@ -275,3 +275,24 @@ test('test reset deletes only the authenticated administrator attempt from a hid
   );
   assert.deepEqual(response.body, { reset_count: 1 });
 });
+
+test('missing rows never produce a successful edit, grade or delete', async (context) => {
+  mockDatabase(
+    context,
+    (url) => {
+      assert.equal(url.searchParams.get('select'), 'id');
+      return jsonResponse([]);
+    },
+    true,
+  );
+  for (const [action, method, body] of [
+    ['question', 'DELETE', { id: questionId }],
+    ['review', 'PATCH', { id: questionId, is_correct: true }],
+    ['round', 'DELETE', { id: questionId }],
+  ]) {
+    const response = responseMock();
+    await handler(request(action, method, body), response);
+    assert.equal(response.statusCode, 409);
+    assert.equal(response.body.kind, 'quiz');
+  }
+});

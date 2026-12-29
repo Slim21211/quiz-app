@@ -12,59 +12,52 @@ interface QuizCatalogCardProps {
 
 export function QuizCatalogCard({ quiz, index, progress, progressReady }: QuizCatalogCardProps) {
   const completed = progress?.completed === true;
-  const status = completed
-    ? 'Пройден'
-    : progress
-      ? 'В процессе'
-      : quiz.question_count
-        ? 'Можно играть'
-        : 'Скоро';
+  const status = !progressReady
+    ? 'Прогресс недоступен'
+    : completed
+      ? 'Пройден'
+      : progress
+        ? 'В процессе'
+        : quiz.question_count
+          ? 'Можно играть'
+          : 'Скоро';
   return (
-    <article className={styles.quizCard} data-completed={completed}>
-      <div className={styles.cardTop}>
-        <span className={styles.quizNumber}>{String(index + 1).padStart(2, '0')}</span>
-        <span className={completed ? styles.completedBadge : styles.badge}>{status}</span>
-      </div>
-      <h2>{quiz.name}</h2>
-      <p className={styles.muted}>{questionCountLabel(quiz.question_count)} · игра по раундам</p>
-      <div className={styles.cardSummary}>
-        {completed ? (
-          progress.correct_count === null ? (
-            <p>Ответы на проверке</p>
-          ) : (
-            <p>
-              Ваш результат <strong>{progress.score ?? progress.correct_count} баллов</strong>
-            </p>
-          )
-        ) : progress ? (
-          <p>
-            Ответов сохранено: {progress.answered_count} из {progress.total_count}
-          </p>
-        ) : (
-          <p>Одна попытка. Свободные ответы.</p>
-        )}
+    <article className={styles.quizCard}>
+      <span className={styles.quizNumber}>{String(index + 1).padStart(2, '0')}</span>
+      <div>
+        <h2>{quiz.name}</h2>
+        <div className={styles.cardSummary}>
+          <span>{questionCountLabel(quiz.question_count)}</span>
+          <span className={completed ? styles.completedBadge : undefined}>{status}</span>
+          {progressReady &&
+            progress &&
+            (completed ? (
+              progress.correct_count === null ? (
+                <span>Ответы на проверке</span>
+              ) : (
+                <span>
+                  Ваш результат <strong>{progress.score ?? progress.correct_count} баллов</strong>
+                </span>
+              )
+            ) : (
+              <span>
+                Ответов сохранено: {progress.answered_count} из {progress.total_count}
+              </span>
+            ))}
+        </div>
       </div>
       <div className={styles.cardActions}>
-        {!progressReady ? (
-          <button className={styles.secondary} disabled>
-            Проверяем попытку…
-          </button>
-        ) : completed ? (
-          <Link className={styles.secondary} to={`/quiz/${quiz.slug}/results`}>
-            Смотреть результаты
-          </Link>
-        ) : quiz.question_count > 0 ? (
+        {progressReady && !completed && quiz.question_count > 0 && (
           <Link className={styles.primary} to={`/quiz/${quiz.slug}`}>
             {progress ? 'Продолжить' : 'Начать игру'}
           </Link>
-        ) : (
-          <span className={styles.muted}>Вопросы готовятся</span>
         )}
-        {!completed && (
-          <Link className={styles.textButton} to={`/quiz/${quiz.slug}/results`}>
-            Результаты
-          </Link>
-        )}
+        <Link
+          className={completed ? styles.secondary : styles.textButton}
+          to={`/quiz/${quiz.slug}/results`}
+        >
+          {completed ? 'Смотреть результаты' : 'Результаты'}
+        </Link>
       </div>
     </article>
   );

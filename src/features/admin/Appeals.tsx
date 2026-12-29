@@ -1,12 +1,17 @@
 import { useState } from 'react';
 import { useGetAppealsQuery, useResolveAppealMutation } from '@/app/api';
-import { Feedback, errorMessage } from '@/components/Feedback';
+import { Feedback, Spinner, errorMessage } from '@/components/Feedback';
 import styles from '@/App.module.scss';
 
 export function Appeals({ quizId }: { quizId: string }) {
-  const appeals = useGetAppealsQuery(quizId, { skip: !quizId, pollingInterval: 15000 });
+  const appeals = useGetAppealsQuery(quizId, {
+    skip: !quizId,
+    pollingInterval: 15000,
+    skipPollingIfUnfocused: true,
+  });
   const [resolve, resolution] = useResolveAppealMutation();
   const [notes, setNotes] = useState<Record<string, string>>({});
+  if (appeals.isLoading) return <Feedback loading message="Проверяем обращения…" />;
   if (appeals.error)
     return <Feedback error message={errorMessage(appeals.error)} retry={appeals.refetch} />;
   if (!appeals.currentData?.length) return null;
@@ -16,6 +21,7 @@ export function Appeals({ quizId }: { quizId: string }) {
       {resolution.error && <Feedback error message={errorMessage(resolution.error)} />}
       {appeals.currentData.map((appeal) => (
         <article key={appeal.id} className={styles.panel}>
+          {resolution.isLoading && resolution.originalArgs?.id === appeal.id && <Spinner />}
           <h3>
             {appeal.answer.participant.participant_number || 'Участник'}:{' '}
             {appeal.answer.question.question_text}
@@ -45,7 +51,7 @@ export function Appeals({ quizId }: { quizId: string }) {
           <div className={styles.actions}>
             <button
               className={styles.primary}
-              disabled={resolution.isLoading}
+              disabled={resolution.isLoading || appeals.isFetching}
               onClick={() => {
                 void resolve({ id: appeal.id, accept: true, note: notes[appeal.id] || '' })
                   .unwrap()
@@ -56,7 +62,7 @@ export function Appeals({ quizId }: { quizId: string }) {
             </button>
             <button
               className={styles.secondary}
-              disabled={resolution.isLoading}
+              disabled={resolution.isLoading || appeals.isFetching}
               onClick={() => {
                 void resolve({ id: appeal.id, accept: false, note: notes[appeal.id] || '' })
                   .unwrap()

@@ -1,6 +1,28 @@
 import process from 'node:process';
 import { HttpError, readSession, signSession, textField } from './security.js';
 
+function vkAvatar(value) {
+  if (typeof value !== 'string' || value.length > 1024) return undefined;
+  try {
+    const url = new URL(value);
+    if (
+      url.protocol === 'https:' &&
+      !url.username &&
+      !url.password &&
+      /(^|\.)(vkuserphoto\.ru|userapi\.com|vk\.com|vk\.ru|vk-cdn\.net)$/.test(url.hostname)
+    )
+      return url.href;
+  } catch {
+    // A missing or malformed avatar should never block login.
+  }
+}
+
+export function sessionProfile(user) {
+  if (!user) return null;
+  const { id, vk_id, display_name, is_admin, avatar } = user;
+  return { id, vk_id, display_name, is_admin, ...(avatar ? { avatar } : {}) };
+}
+
 export async function resolveUser(request, database, checked) {
   const token = request.headers['x-quiz-player-session'];
   if (!token) return null;
@@ -13,12 +35,12 @@ export async function resolveUser(request, database, checked) {
       .eq('id', payload.session_id)
       .maybeSingle(),
   );
-  if (!session || Date.parse(session.expires_at) <= Date.now()) return null;
-  return { ...session.user, session_id: session.id };
+  if (!session?.user?.id || !(Date.parse(session.expires_at) > Date.now())) return null;
+  return { ...session.user, avatar: vkAvatar(payload.avatar), session_id: session.id };
 }
 
 export async function loginVk(request, response, database, checked) {
-  const accessToken = textField(request.body.access_token, 'Токен входа', 4096);
+  const accessToken = textField(request.body?.access_token, 'Вход через ВК', 4096);
   const appId = process.env.VK_APP_ID;
   if (!appId || !/^\d+$/.test(appId)) throw new HttpError(503, 'Вход через ВК не настроен.');
   let profile;
@@ -64,18 +86,21 @@ export async function loginVk(request, response, database, checked) {
     checked(await database.from('app_users').update({ is_admin: true }).eq('id', user.id));
     user.is_admin = true;
   }
+  const avatar = vkAvatar(profile.avatar);
   const expires = Date.now() + 8 * 3600000;
-  checked(await database.from('app_sessions').delete().lt('expires_at', new Date().toISOString()));
-  const session = checked(
-    await database
+  const [created] = await Promise.all([
+    database
       .from('app_sessions')
       .insert({ user_id: user.id, expires_at: new Date(expires).toISOString() })
       .select('id')
       .single(),
-  );
+    // Expired sessions are rejected at read time. Cleanup must not invalidate a successful login.
+    database.from('app_sessions').delete().lt('expires_at', new Date().toISOString()),
+  ]);
+  const session = checked(created);
   response.setHeader(
     'X-Quiz-Player-Session',
-    signSession({ provider: 'vk', session_id: session.id, expires }),
+    signSession({ provider: 'vk', session_id: session.id, expires, avatar }),
   );
-  return { admin: user.is_admin, user };
+  return { admin: user.is_admin, user: sessionProfile({ ...user, avatar }) };
 }
