@@ -610,6 +610,7 @@
   }
   .roundControls {
     grid-template-columns: auto auto minmax(0, 1fr);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
     gap: 12px;
     padding-top: 12px;
   }

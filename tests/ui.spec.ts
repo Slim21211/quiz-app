@@ -1138,7 +1138,6 @@ test('an Air 13 viewport fits the illustration beside a complete seven-answer sh
     await expect(
       page.getByRole('textbox', { name: `Вопрос ${number}: Ответ`, exact: true }),
     ).toBeInViewport();
-  await page.screenshot({ path: '/private/tmp/quiz-redesign-air13.png' });
   expect(
     await page
       .getByRole('complementary', { name: 'Бланк ответов' })
@@ -1151,7 +1150,7 @@ test('an Air 13 viewport fits the illustration beside a complete seven-answer sh
       ),
   ).toEqual([]);
   await expect(page.getByRole('button', { name: 'Отправить ответы', exact: true })).toHaveCount(0);
-  await page.screenshot({ path: '/private/tmp/quiz-redesign-air13.png' });
+  await page.screenshot({ path: test.info().outputPath('quiz-redesign-air13.png') });
 });
 
 test('phone keeps the illustration, current field and next action visible together', async ({
@@ -1178,7 +1177,7 @@ test('phone keeps the illustration, current field and next action visible togeth
     .boundingBox();
   expect(image).not.toBeNull();
   if (image) expect(image.height).toBeGreaterThan(180);
-  await page.screenshot({ path: '/private/tmp/quiz-redesign-phone.png' });
+  await page.screenshot({ path: test.info().outputPath('quiz-redesign-phone.png') });
   await page.getByRole('textbox', { name: 'Вопрос 1: Ответ' }).fill('Б');
   await page.getByRole('button', { name: 'Следующий вопрос', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Вопрос 2', exact: true })).toBeVisible();
@@ -1508,7 +1507,7 @@ test('each submitted round shows private verdicts and round/cumulative scores be
   await expect(page.getByText('Неправильно', { exact: true })).toBeVisible();
   await expect(page.getByText('1 / 2', { exact: true })).toHaveCount(2);
   await expect(page.getByRole('button', { name: 'Следующий раунд', exact: true })).toBeInViewport();
-  await page.screenshot({ path: `/private/tmp/quiz-round-result-${testInfo.project.name}.png` });
+  await page.screenshot({ path: testInfo.outputPath('quiz-round-result.png') });
   await expect(page.getByRole('button', { name: 'Начать раунд', exact: true })).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Разминка: разбор' })).toBeVisible();
