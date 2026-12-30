@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { groupResults } from '../server/results.js';
+import { groupResults as groupSummaries, summarizeAnswers } from '../server/results.js';
+
+function groupResults(participants, totalCount) {
+  return groupSummaries(
+    participants.map(({ answers, ...player }) => ({
+      ...player,
+      ...summarizeAnswers(answers, totalCount),
+    })),
+    totalCount,
+  );
+}
 
 function participant(identity, verdicts) {
   return {

@@ -1,92 +1,128 @@
+import type { Quiz } from '@/types';
 import { useState } from 'react';
-import { useDispatch } from 'react-redux';
 import { Link, useParams, useNavigate } from 'react-router-dom';
-import { api, useGetMyReviewQuery, useGetQuizzesQuery, useGetResultsQuery } from '@/app/api';
-import { Feedback, Spinner, errorMessage } from '@/components/Feedback';
+import {
+  useGetMyReviewQuery,
+  useGetQuizzesQuery,
+  useGetResultsQuery,
+  useGetReviewSummaryQuery,
+} from '@/app/api';
+import { Feedback, Spinner, errorMessage, isTemporaryFailure } from '@/components/Feedback';
 import { QuizPicker } from '@/components/QuizPicker';
 import { ResultGroups } from './ResultGroups';
 import { PersonalResults } from './PersonalResults';
-import styles from '@/App.module.scss';
+import common from '@/App.module.scss';
+import styles from './Results.module.scss';
 
 export function Results() {
-  const dispatch = useDispatch();
   const { slug } = useParams<{ slug: string }>();
-  const navigate = useNavigate();
-  const [selectedId, setSelectedId] = useState('');
-  const {
-    data: quizzes = [],
-    isLoading,
-    error: quizzesError,
-    refetch: refetchQuizzes,
-  } = useGetQuizzesQuery();
-  const activeQuizzes = quizzes.filter((item) => item.is_active);
-  const quiz = slug
-    ? activeQuizzes.find((item) => item.slug === slug)
-    : activeQuizzes.find((item) => item.id === selectedId) || activeQuizzes[0];
-  const options = {
-    skip: !quiz || !!quizzesError,
-    pollingInterval: 15000,
-    skipPollingIfUnfocused: true,
-  };
-  const ranking = useGetResultsQuery(quiz?.id || '', options);
-  const review = useGetMyReviewQuery(quiz?.id || '', {
-    ...options,
-    refetchOnMountOrArgChange: true,
-  });
-  const refreshing = ranking.isFetching || review.isFetching;
-  const failure =
-    ranking.error && review.error
-      ? 'Не удалось загрузить результаты.'
-      : ranking.error
-        ? 'Не удалось загрузить рейтинг участников.'
-        : review.error
-          ? 'Не удалось загрузить ваш результат.'
-          : null;
-
-  function refresh(): void {
-    if (ranking.error) void ranking.refetch();
-    if (review.error) void review.refetch();
-    if (!failure) dispatch(api.util.invalidateTags(['Answer', 'Progress']));
-  }
+  const catalog = useGetQuizzesQuery();
+  const quizzes = catalog.currentData?.filter((item) => item.is_active) || [];
+  const quiz = slug ? quizzes.find((item) => item.slug === slug) : quizzes[0];
+  const unavailable = catalog.error && (!quiz || !isTemporaryFailure(catalog.error));
   return (
     <>
-      <div className={styles.pageHeading}>
-        <h1>Результаты</h1>
-      </div>
-      {isLoading ? (
+      <h1 className={common.pageHeading}>Результаты</h1>
+      {catalog.isLoading ? (
         <Feedback loading message="Загружаем квизы…" />
-      ) : quizzesError ? (
-        <Feedback error message={errorMessage(quizzesError)} retry={refetchQuizzes} />
+      ) : unavailable ? (
+        <Feedback error message={errorMessage(catalog.error)} retry={catalog.refetch} />
       ) : !quiz ? (
         <Feedback
           message={slug ? 'Квиз не найден или скрыт из каталога.' : 'Пока нет доступных квизов.'}
         />
       ) : (
-        <>
-          <div className={styles.resultsToolbar}>
-            <QuizPicker
-              quizzes={activeQuizzes}
-              selected={quiz.id}
-              onChange={(quizId) => {
-                const selected = activeQuizzes.find((item) => item.id === quizId);
-                setSelectedId(quizId);
-                if (slug && selected) navigate(`/quiz/${selected.slug}/results`);
-              }}
-            />
-            <button className={styles.secondary} onClick={refresh} disabled={refreshing}>
-              {refreshing && <Spinner />} {failure ? 'Повторить' : 'Обновить'}
-            </button>
-          </div>
-          {failure && <Feedback error message={failure} />}
-          {review.currentData && !review.error && (
-            <PersonalResults key={quiz.id} result={review.currentData} />
-          )}
-          {ranking.currentData && !ranking.error && <ResultGroups results={ranking.currentData} />}
-          <Link to="/" className={styles.textButton}>
-            К каталогу квизов
-          </Link>
-        </>
+        <SelectedResults
+          key={quiz.id}
+          quiz={quiz}
+          quizzes={quizzes}
+          retryCatalog={catalog.error ? catalog.refetch : undefined}
+        />
       )}
+    </>
+  );
+}
+
+function SelectedResults({
+  quiz,
+  quizzes,
+  retryCatalog,
+}: {
+  quiz: Quiz;
+  quizzes: Quiz[];
+  retryCatalog?: () => void;
+}) {
+  const navigate = useNavigate();
+  const [expanded, setExpanded] = useState(false);
+  const options = {
+    pollingInterval: 15000,
+    skipPollingIfUnfocused: true,
+    refetchOnMountOrArgChange: true,
+  };
+  const ranking = useGetResultsQuery(quiz.id, options);
+  const summary = useGetReviewSummaryQuery(quiz.id, {
+    ...options,
+    pollingInterval: expanded ? 0 : options.pollingInterval,
+  });
+  const detail = useGetMyReviewQuery(quiz.id, { ...options, skip: !expanded });
+  const review = expanded ? detail : summary;
+  const refreshing = ranking.isFetching || review.isFetching;
+  const data = ranking.currentData;
+  const personal = review.currentData ?? (expanded ? summary.currentData : undefined);
+  const visible =
+    (!ranking.error || isTemporaryFailure(ranking.error)) &&
+    (!review.error || isTemporaryFailure(review.error));
+  const failure = retryCatalog
+    ? 'Не удалось обновить список квизов.'
+    : ranking.error && review.error
+      ? 'Не удалось загрузить результаты.'
+      : ranking.error
+        ? data && visible
+          ? 'Не удалось обновить рейтинг. Показаны последние данные.'
+          : 'Не удалось загрузить рейтинг участников.'
+        : review.error
+          ? personal && visible
+            ? 'Не удалось обновить ваш результат.'
+            : 'Не удалось загрузить ваш результат.'
+          : null;
+
+  function refresh(): void {
+    retryCatalog?.();
+    if (ranking.error || !failure) void ranking.refetch();
+    if (review.error || !failure) void review.refetch();
+  }
+  return (
+    <>
+      <div className={styles.resultsToolbar}>
+        <QuizPicker
+          quizzes={quizzes}
+          selected={quiz.id}
+          onChange={(quizId) => {
+            const selected = quizzes.find((item) => item.id === quizId);
+            if (selected) navigate(`/quiz/${selected.slug}/results`);
+          }}
+        />
+        <button className={common.secondary} onClick={refresh} disabled={refreshing}>
+          {refreshing && <Spinner />} {failure ? 'Повторить' : 'Обновить'}
+        </button>
+      </div>
+      {failure && <Feedback error message={failure} />}
+      {visible && personal && (
+        <PersonalResults
+          result={personal}
+          expanded={expanded}
+          onToggle={() => {
+            if (expanded) void summary.refetch();
+            setExpanded(!expanded);
+          }}
+          answers={detail.currentData?.status === 'ready' ? detail.currentData.answers : undefined}
+          loading={detail.isFetching && !detail.currentData}
+        />
+      )}
+      {visible && data && <ResultGroups results={data} />}
+      <Link to="/" className={common.textButton}>
+        К каталогу квизов
+      </Link>
     </>
   );
 }

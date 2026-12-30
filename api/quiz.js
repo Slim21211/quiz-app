@@ -138,11 +138,17 @@ const methods = {
 };
 
 export default async function handler(request, response) {
+  const started = performance.now();
+  const action = request.query.action;
+  const diagnostic = {
+    action: typeof action === 'string' && Object.hasOwn(methods, action) ? action : 'unknown',
+    stage: 'request',
+    status: 200,
+  };
   response.setHeader('Cache-Control', 'no-store');
   response.setHeader('X-Content-Type-Options', 'nosniff');
   try {
     if (handleCors(request, response)) return;
-    const action = request.query.action;
     if (typeof action !== 'string' || !Object.hasOwn(methods, action))
       throw new HttpError(404, 'Маршрут не найден.');
     if (!methods[action].includes(request.method)) {
@@ -157,10 +163,13 @@ export default async function handler(request, response) {
       throw new HttpError(413, 'Слишком большой запрос.');
     const supabase = database();
     if (action === 'vk-login') {
+      diagnostic.stage = 'login_limit';
       await rateLimit(supabase, request, response, 'vk-login', 100, 60);
-      return response.json(await loginVk(request, response, supabase, checked));
+      return response.json(await loginVk(request, response, supabase, checked, diagnostic));
     }
-    const user = await resolveUser(request, supabase, checked);
+    diagnostic.stage = 'session';
+    const user = await resolveUser(request, supabase, checked, diagnostic);
+    diagnostic.stage = 'handle';
     const admin = user?.is_admin === true;
     if (action === 'session') return response.json({ admin, user: sessionProfile(user) });
     if (action === 'logout') {
@@ -225,6 +234,19 @@ export default async function handler(request, response) {
       return response.json({ count: (result.count || 0) + (appeals.count || 0) });
     }
     if (action === 'my-review') {
+      if (request.query.summary === '1') {
+        const [progress] = checked(
+          await supabase.rpc('player_progress', {
+            p_user_id: user.id,
+            p_quiz_id: uuidField(request.query.quizId),
+          }),
+        );
+        if (!progress) return response.json({ status: 'not_started' });
+        if (!progress.completed) return response.json({ status: 'in_progress' });
+        if (progress.pending_count) return response.json({ status: 'pending' });
+        const { score, correct_count, total_count } = progress;
+        return response.json({ status: 'ready', score, correct_count, total_count });
+      }
       // Read eligibility and answer details in one database snapshot.
       const participant = checked(
         await supabase
@@ -269,7 +291,7 @@ export default async function handler(request, response) {
       let query = supabase
         .from('quizzes')
         .select(
-          `id,name,slug,is_active,created_at,questions(count)${admin ? ',participants(count)' : ''}`,
+          `id,name,slug,is_active,created_at,questions(count),quiz_rounds(duration_seconds)${admin ? ',participants(count)' : ''}`,
         )
         .order('created_at', { ascending: false })
         .order('id');
@@ -284,7 +306,9 @@ export default async function handler(request, response) {
       ]);
       const ownQuizIds = new Set(attempts.map((participant) => participant.quiz_id));
       return response.json(
-        quizzes.map(({ questions, participants, ...quiz }) => ({
+        quizzes.map(({ questions, participants, quiz_rounds = [], ...quiz }) => ({
+          round_count: quiz_rounds.length,
+          duration_seconds: quiz_rounds.reduce((sum, round) => sum + round.duration_seconds, 0),
           ...quiz,
           question_count: questions[0]?.count || 0,
           ...(admin
@@ -329,6 +353,7 @@ export default async function handler(request, response) {
           'Используйте латинские буквы, цифры и дефис. Ссылка зарезервирована или некорректна.',
         );
       const quiz = checked(await supabase.rpc('create_round_quiz', { p_name: name, p_slug: slug }));
+      diagnostic.status = 201;
       return response.status(201).json({ ...quiz, question_count: 0 });
     }
     if (action === 'questions') {
@@ -411,55 +436,20 @@ export default async function handler(request, response) {
     }
     if (action === 'results') {
       const quizId = uuidField(request.query.quizId);
-      const quizQuery = supabase
-        .from('quizzes')
-        .select('id, is_active, questions(count)')
-        .eq('id', quizId);
-      const quiz = checked(await quizQuery.maybeSingle());
-      if (!quiz) throw new HttpError(404, 'Квиз не найден.');
-      if (!quiz.is_active && !admin) throw new HttpError(404, 'Квиз недоступен.');
-      const participants = await readRows(
-        supabase
-          .from('participants')
-          .select('id, participant_number, answers(is_correct,points_awarded)')
-          .eq('quiz_id', quizId)
-          .order('created_at')
-          .order('id'),
+      const standings = checked(
+        await supabase.rpc('quiz_standings', { p_quiz_id: quizId, p_admin: admin }),
       );
-      return response.json(groupResults(participants, quiz.questions[0]?.count || 0));
+      if (!standings) throw new HttpError(404, 'Квиз недоступен.');
+      return response.json(groupResults(standings.participants, standings.total_count));
     }
     if (action === 'my-progress') {
-      const participants = await readRows(
-        supabase
-          .from('participants')
-          .select(
-            'quiz_id, answers(question_id, is_correct, points_awarded), quiz:quizzes!inner(is_active, questions(count))',
-          )
-          .eq('user_id', user.id)
-          .eq('quiz.is_active', true)
-          .order('id'),
-      );
-      return response.json(
-        participants.map((participant) => {
-          const summary = summarizeAnswers(
-            participant.answers,
-            participant.quiz.questions[0]?.count || 0,
-          );
-          return {
-            quiz_id: participant.quiz_id,
-            ...summary,
-            score: summary.completed && summary.pending_count === 0 ? summary.score : undefined,
-            correct_count:
-              summary.completed && summary.pending_count === 0 ? summary.correct_count : null,
-          };
-        }),
-      );
+      return response.json(checked(await supabase.rpc('player_progress', { p_user_id: user.id })));
     }
     throw new HttpError(404, 'Маршрут не найден.');
   } catch (error) {
     const status = error instanceof HttpError ? error.status : 500;
     // Never log request bodies, database errors or credentials.
-    if (status === 500) console.error('Quiz request failed');
+    diagnostic.status = status;
     const userFacing = error instanceof HttpError && [400, 404, 409, 413].includes(status);
     return response.status(status).json({
       ...(userFacing ? { kind: 'quiz' } : {}),
@@ -468,5 +458,12 @@ export default async function handler(request, response) {
         ? { field_errors: error.fieldErrors }
         : {}),
     });
+  } finally {
+    const durationMs = Math.round(performance.now() - started);
+    if (request.runtime === 'supabase' || process.env.QUIZ_DIAGNOSTICS === 'true') {
+      const record = JSON.stringify({ event: 'quiz_request', ...diagnostic, durationMs });
+      if (diagnostic.status >= 400) console.warn(record);
+      else console.info(record);
+    }
   }
 }

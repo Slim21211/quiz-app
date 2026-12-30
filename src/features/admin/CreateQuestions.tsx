@@ -2,7 +2,7 @@ import type { FormEvent } from 'react';
 import { useState } from 'react';
 import { useGetQuizzesQuery, useCreateQuizMutation } from '@/app/api';
 import { QuizPicker } from '@/components/QuizPicker';
-import { Feedback, Spinner, errorMessage } from '@/components/Feedback';
+import { Feedback, Spinner, errorMessage, isTemporaryFailure } from '@/components/Feedback';
 import { QuizManagement } from './QuizManagement';
 import styles from '@/App.module.scss';
 
@@ -13,6 +13,7 @@ export function CreateQuestions() {
   const [slug, setSlug] = useState('');
   const [error, setError] = useState('');
   const [create, creating] = useCreateQuizMutation();
+  const stale = quizzes.currentData?.length && isTemporaryFailure(quizzes.error);
   const selected = quizzes.data?.find((quiz) => quiz.id === selectedId) || quizzes.data?.[0];
   async function createQuiz(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -62,9 +63,12 @@ export function CreateQuestions() {
           </button>
         </form>
       </details>
+      {!!stale && (
+        <Feedback error message="Не удалось обновить список квизов." retry={quizzes.refetch} />
+      )}
       {quizzes.isLoading ? (
         <Feedback loading message="Загружаем квизы…" />
-      ) : quizzes.error ? (
+      ) : quizzes.error && !stale ? (
         <Feedback error message={errorMessage(quizzes.error)} retry={quizzes.refetch} />
       ) : selected ? (
         <>
@@ -75,7 +79,11 @@ export function CreateQuestions() {
               onChange={setSelectedId}
             />
           </div>
-          <QuizManagement key={selected.id} quiz={selected} refreshing={quizzes.isFetching} />
+          <QuizManagement
+            key={selected.id}
+            quiz={selected}
+            refreshing={quizzes.isFetching || !!stale}
+          />
         </>
       ) : (
         <Feedback message="Создайте первый квиз." />

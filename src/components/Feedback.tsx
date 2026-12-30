@@ -1,5 +1,18 @@
 import styles from '@/App.module.scss';
 
+export function isTemporaryFailure(error: unknown): boolean {
+  if (!error || typeof error !== 'object' || !('status' in error)) return false;
+  const status =
+    error.status === 'PARSING_ERROR' && 'originalStatus' in error
+      ? error.originalStatus
+      : error.status;
+  return (
+    status === 'FETCH_ERROR' ||
+    status === 'TIMEOUT_ERROR' ||
+    (typeof status === 'number' && (status >= 500 || status === 408 || status === 429))
+  );
+}
+
 export function errorMessage(error: unknown): string {
   const status = error && typeof error === 'object' && 'status' in error ? error.status : null;
   if (status === 'TIMEOUT_ERROR' || status === 408)

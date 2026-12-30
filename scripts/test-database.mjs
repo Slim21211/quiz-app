@@ -12,6 +12,48 @@ function run(binary, argumentsValue) {
   if (result.status !== 0)
     throw new Error(`${binary} failed: ${result.error?.message || result.stderr || result.stdout}`);
 }
+function benchmark(database) {
+  sql(database, ['-f', 'tests/load-setup.sql']);
+  const result = spawnSync(
+    'pgbench',
+    [
+      '-n',
+      '-M',
+      'prepared',
+      '-h',
+      socketDirectory,
+      '-p',
+      '55439',
+      '-U',
+      'quizroom_test',
+      '-c',
+      '40',
+      '-j',
+      '4',
+      '-t',
+      '1',
+      '-r',
+      '-f',
+      'tests/load-game.sql',
+      database,
+    ],
+    { encoding: 'utf8' },
+  );
+  if (result.status !== 0) throw new Error(result.error?.message || result.stderr);
+  console.log(result.stdout);
+  sql(database, [
+    '-c',
+    `DO $$
+  DECLARE standings jsonb;
+  BEGIN
+    SELECT quiz_standings(id,false) INTO standings FROM quizzes WHERE slug='local-load';
+    IF jsonb_array_length(standings->'participants') IS DISTINCT FROM 40 OR EXISTS (
+      SELECT 1 FROM jsonb_array_elements(standings->'participants') AS player
+      WHERE player->>'score' IS DISTINCT FROM '10' OR player->>'answered_count' IS DISTINCT FROM '10'
+    ) THEN RAISE EXCEPTION 'Missing or incorrect scores under load'; END IF;
+  END $$;`,
+  ]);
+}
 function sql(database, argumentsValue) {
   run('psql', [
     '-h',
@@ -71,12 +113,15 @@ try {
       '-f',
       'supabase/migrations/202612280002_round_review_appeals.sql',
       '-f',
+      'supabase/migrations/202612300001_quiz_summaries.sql',
+      '-f',
       'tests/answer-media.sql',
       '-f',
       'tests/rounds.sql',
       '-f',
       'tests/round-review-appeals.sql',
     ]);
+    if (!legacy && process.argv.includes('--load')) benchmark(database);
     if (legacy) sql(database, ['-f', 'tests/legacy-rounds.sql']);
     console.log(`${database}: schema, permissions, round progression and scoring passed.`);
   }

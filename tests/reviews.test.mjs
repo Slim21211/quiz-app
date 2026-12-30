@@ -183,4 +183,10 @@ test('owner review signs unique files together and maps them by path', async (co
   assert.match(first.question.answer_media.url, /audio\.mp3/);
   assert.deepEqual(second.question.media, first.question.answer_media);
   assert.equal(calls.length, 3);
+  const repeated = responseMock();
+  await handler(incoming, repeated);
+  assert.deepEqual(repeated.body, response.body);
+  assert.equal(calls.filter((path) => path.endsWith('/personal_round_review')).length, 2);
+  assert.equal(calls.filter((path) => path.endsWith('/media_assets')).length, 2);
+  assert.equal(calls.filter((path) => path.endsWith('/object/sign/quiz-media')).length, 1);
 });

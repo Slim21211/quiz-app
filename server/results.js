@@ -20,21 +20,29 @@ export function groupResults(participants, totalCount) {
   const playing = [];
   for (const participant of participants) {
     const identity = { id: participant.id, name: participant.participant_number || 'Участник' };
-    const { completed, ...summary } = summarizeAnswers(participant.answers, totalCount);
+    const { answered_count, pending_count, correct_count, score } = participant;
+    const completed = totalCount > 0 && answered_count >= totalCount;
     if (!completed) {
       playing.push({
         ...identity,
-        answered_count: summary.answered_count,
+        answered_count,
         total_count: totalCount,
       });
-    } else if (summary.pending_count > 0) {
+    } else if (pending_count > 0) {
       pending.push({
         ...identity,
-        checked_count: summary.answered_count - summary.pending_count,
+        checked_count: answered_count - pending_count,
         total_count: totalCount,
       });
     } else {
-      ranked.push({ ...identity, ...summary });
+      ranked.push({
+        ...identity,
+        answered_count,
+        pending_count,
+        correct_count,
+        score,
+        total_count: totalCount,
+      });
     }
   }
   ranked.sort(

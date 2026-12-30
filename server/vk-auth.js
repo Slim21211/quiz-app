@@ -23,11 +23,17 @@ export function sessionProfile(user) {
   return { id, vk_id, display_name, is_admin, ...(avatar ? { avatar } : {}) };
 }
 
-export async function resolveUser(request, database, checked) {
+export async function resolveUser(request, database, checked, diagnostic) {
   const token = request.headers['x-quiz-player-session'];
-  if (!token) return null;
+  if (!token) {
+    diagnostic.session = 'absent';
+    return null;
+  }
   const payload = readSession(token);
-  if (payload?.provider !== 'vk' || typeof payload.session_id !== 'string') return null;
+  if (payload?.provider !== 'vk' || typeof payload.session_id !== 'string') {
+    diagnostic.session = 'invalid_or_expired';
+    return null;
+  }
   const session = checked(
     await database
       .from('app_sessions')
@@ -35,15 +41,20 @@ export async function resolveUser(request, database, checked) {
       .eq('id', payload.session_id)
       .maybeSingle(),
   );
-  if (!session?.user?.id || !(Date.parse(session.expires_at) > Date.now())) return null;
+  if (!session?.user?.id || !(Date.parse(session.expires_at) > Date.now())) {
+    diagnostic.session = session?.user?.id ? 'expired' : 'revoked';
+    return null;
+  }
   return { ...session.user, avatar: vkAvatar(payload.avatar), session_id: session.id };
 }
 
-export async function loginVk(request, response, database, checked) {
+export async function loginVk(request, response, database, checked, diagnostic) {
+  diagnostic.stage = 'login_input';
   const accessToken = textField(request.body?.access_token, 'Вход через ВК', 4096);
   const appId = process.env.VK_APP_ID;
   if (!appId || !/^\d+$/.test(appId)) throw new HttpError(503, 'Вход через ВК не настроен.');
   let profile;
+  diagnostic.stage = 'vk_network';
   try {
     const result = await fetch(
       `https://id.vk.ru/oauth2/user_info?client_id=${encodeURIComponent(appId)}`,
@@ -53,7 +64,12 @@ export async function loginVk(request, response, database, checked) {
         signal: AbortSignal.timeout(10000),
       },
     );
-    if (!result.ok) throw new Error('VK unavailable');
+    if (!result.ok) {
+      diagnostic.stage = 'vk_http';
+      diagnostic.upstreamStatus = result.status;
+      throw new Error('VK unavailable');
+    }
+    diagnostic.stage = 'vk_profile';
     const payload = await result.json();
     profile = payload.user;
     if (
@@ -63,9 +79,17 @@ export async function loginVk(request, response, database, checked) {
       typeof profile.first_name !== 'string'
     )
       throw new Error('Invalid VK profile');
-  } catch {
+  } catch (error) {
+    if (error?.name === 'TimeoutError') diagnostic.stage = 'vk_timeout';
+    if (
+      diagnostic.stage === 'vk_network' ||
+      diagnostic.stage === 'vk_timeout' ||
+      diagnostic.upstreamStatus >= 500
+    )
+      throw new HttpError(503, 'Вход через ВК временно недоступен. Попробуйте позже.');
     throw new HttpError(401, 'Не удалось подтвердить вход через ВК. Попробуйте войти заново.');
   }
+  diagnostic.stage = 'save_profile';
   const vkId = Number(profile.user_id);
   const displayName =
     `${profile.first_name} ${typeof profile.last_name === 'string' ? profile.last_name : ''}`
@@ -83,9 +107,11 @@ export async function loginVk(request, response, database, checked) {
     (process.env.VK_ADMIN_IDS || '').split(',').some((value) => value.trim() === String(vkId)) &&
     !user.is_admin
   ) {
+    diagnostic.stage = 'assign_role';
     checked(await database.from('app_users').update({ is_admin: true }).eq('id', user.id));
     user.is_admin = true;
   }
+  diagnostic.stage = 'create_session';
   const avatar = vkAvatar(profile.avatar);
   const expires = Date.now() + 8 * 3600000;
   const [created] = await Promise.all([
@@ -98,6 +124,7 @@ export async function loginVk(request, response, database, checked) {
     database.from('app_sessions').delete().lt('expires_at', new Date().toISOString()),
   ]);
   const session = checked(created);
+  diagnostic.stage = 'sign_session';
   response.setHeader(
     'X-Quiz-Player-Session',
     signSession({ provider: 'vk', session_id: session.id, expires, avatar }),

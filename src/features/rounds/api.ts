@@ -1,5 +1,6 @@
 import type {
   QuizRound,
+  DraftReceipt,
   RoundState,
   RoundCommand,
   MediaAsset,
@@ -16,11 +17,11 @@ export const roundsApi = api.injectEndpoints({
     }),
     saveRound: builder.mutation<void, Omit<QuizRound, 'id'> & { id?: string }>({
       query: (body) => ({ url: '?action=round', method: body.id ? 'PATCH' : 'POST', body }),
-      invalidatesTags: ['Round'],
+      invalidatesTags: ['Round', 'Quiz'],
     }),
     deleteRound: builder.mutation<void, string>({
       query: (id) => ({ url: '?action=round', method: 'DELETE', body: { id } }),
-      invalidatesTags: ['Round'],
+      invalidatesTags: ['Round', 'Quiz'],
     }),
     prepareRoundMedia: builder.mutation<
       RoundMediaManifest,
@@ -28,11 +29,11 @@ export const roundsApi = api.injectEndpoints({
     >({
       query: (body) => ({ url: '?action=round-media', method: 'POST', body, timeout: 20000 }),
     }),
-    roundTurn: builder.mutation<RoundState, RoundCommand>({
+    roundTurn: builder.mutation<RoundState | DraftReceipt, RoundCommand>({
       query: (body) => ({
         url: '?action=round-play',
         method: 'POST',
-        body,
+        body: body.operation === 'save' ? { ...body, compact_save: true } : body,
         keepalive: body.operation === 'exit',
         timeout: 15000,
       }),

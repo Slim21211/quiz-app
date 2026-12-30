@@ -31,6 +31,11 @@ export interface RoundState {
   attempt: { id: string; deadline: string; draft: AnswerDraft; revision: number } | null;
   questions: RoundQuestion[];
 }
+export interface DraftReceipt {
+  server_time: string;
+  saved: { id: string; deadline: string; revision: number };
+}
+
 export interface RoundCommand {
   quiz_id: string;
   visit_id: string;

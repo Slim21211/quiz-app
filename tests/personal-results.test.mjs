@@ -152,3 +152,47 @@ for (const status of ['in_progress', 'pending']) {
     assert.deepEqual(response.body, { status });
   });
 }
+
+test('review signatures expire in cache and a pending review cannot reuse one', async (context) => {
+  let reviewed = true;
+  let signatures = 0;
+  let now = Date.now();
+  context.mock.method(Date, 'now', () => now);
+  mockDatabase(context, (url) => {
+    if (url.pathname.endsWith('/participants'))
+      return jsonResponse({
+        answers: [
+          {
+            ...answers[0],
+            is_correct: reviewed ? true : null,
+            question: { ...answers[0].question, media_id: 'cached' },
+          },
+        ],
+        quiz: { questions: [{ count: 1 }] },
+      });
+    if (url.pathname.endsWith('/media_assets'))
+      return jsonResponse({
+        id: 'cached',
+        object_path: 'private/cache.png',
+        content_type: 'image/png',
+      });
+    signatures++;
+    return jsonResponse({
+      signedURL: '/object/sign/quiz-media/private/cache.png?token=' + signatures,
+    });
+  });
+  async function review() {
+    const response = responseMock();
+    await handler(request('my-review'), response);
+    return response.body;
+  }
+  assert.equal((await review()).status, 'ready');
+  reviewed = false;
+  assert.deepEqual(await review(), { status: 'pending' });
+  reviewed = true;
+  await review();
+  assert.equal(signatures, 1);
+  now += 91 * 60000;
+  assert.equal((await review()).status, 'ready');
+  assert.equal(signatures, 2);
+});

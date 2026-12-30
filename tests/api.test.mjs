@@ -1,7 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import handler from '../api/quiz.js';
-import { environment, request, responseMock, mockDatabase, jsonResponse } from './helpers.mjs';
+import {
+  environment,
+  request,
+  responseMock,
+  mockDatabase,
+  jsonResponse,
+  userId,
+  quizId,
+} from './helpers.mjs';
 environment();
 
 test('private actions reject anonymous requests and do not query private tables', async (context) => {
@@ -144,24 +152,64 @@ test('session responses exclude internal session identifiers', async (context) =
 
 test('ranking reads the question count with visibility and returns only public score fields', async (context) => {
   const paths = [];
-  mockDatabase(context, (url) => {
+  mockDatabase(context, (url, options) => {
     paths.push(url.pathname);
-    if (url.pathname.endsWith('/quizzes')) {
-      assert.match(url.searchParams.get('select'), /questions\(count\)/);
-      return jsonResponse({ is_active: true, questions: [{ count: 1 }] });
-    }
-    assert.ok(url.pathname.endsWith('/participants'));
-    assert.doesNotMatch(url.searchParams.get('select'), /answer_text|vk_id|user_id/);
-    return jsonResponse([
-      {
-        id: 'participant',
-        participant_number: 'Player',
-        answers: [{ is_correct: true, points_awarded: 2 }],
-      },
-    ]);
+    assert.ok(url.pathname.endsWith('/quiz_standings'));
+    assert.equal(JSON.parse(options.body).p_admin, false);
+    return jsonResponse({
+      total_count: 1,
+      participants: [
+        {
+          id: 'participant',
+          participant_number: 'Player',
+          answered_count: 1,
+          correct_count: 1,
+          pending_count: 0,
+          score: 2,
+          user_id: 'private',
+        },
+      ],
+    });
   });
   const response = responseMock();
   await handler(request('results'), response);
   assert.equal(response.body.ranked[0].score, 2);
-  assert.equal(paths.length, 2);
+  assert.equal(paths.length, 1);
+  assert.equal('user_id' in response.body.ranked[0], false);
+});
+
+test('VK timeout diagnostics contain only the operation, stage, status and elapsed time', async (context) => {
+  const logged = context.mock.method(console, 'warn', () => {});
+  context.mock.method(globalThis, 'fetch', async (input) => {
+    if (String(input).includes('consume_rate_limit')) return jsonResponse(true);
+    throw new DOMException('private upstream details', 'TimeoutError');
+  });
+  const incoming = request('vk-login', 'POST', { access_token: 'private-login-token' }, false);
+  incoming.runtime = 'supabase';
+  const response = responseMock();
+  await handler(incoming, response);
+  assert.equal(response.statusCode, 503);
+  const event = JSON.parse(logged.mock.calls[0].arguments[0]);
+  assert.deepEqual(Object.keys(event).sort(), ['action', 'durationMs', 'event', 'stage', 'status']);
+  assert.equal(event.stage, 'vk_timeout');
+  assert.equal(event.action, 'vk-login');
+  assert.ok(event.durationMs >= 0);
+  assert.doesNotMatch(JSON.stringify(event) + JSON.stringify(response.body), /private/);
+});
+
+test('a summary refresh requests only the signed-in player totals', async (context) => {
+  mockDatabase(context, (url, options) => {
+    assert.ok(url.pathname.endsWith('/player_progress'));
+    const params = JSON.parse(options.body);
+    assert.equal(params.p_user_id, userId);
+    assert.equal(params.p_quiz_id, quizId);
+    return jsonResponse([
+      { completed: true, pending_count: 0, correct_count: 1, total_count: 2, score: 3 },
+    ]);
+  });
+  const incoming = request('my-review');
+  incoming.query.summary = '1';
+  const response = responseMock();
+  await handler(incoming, response);
+  assert.deepEqual(response.body, { status: 'ready', correct_count: 1, total_count: 2, score: 3 });
 });

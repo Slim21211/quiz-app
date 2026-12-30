@@ -1,5 +1,12 @@
 import * as VKID from '@vkid/sdk';
 
+export function reportLoginFailure(
+  stage: 'storage' | 'widget' | 'callback' | 'state' | 'exchange' | 'timeout' | 'session',
+): void {
+  // Never include SDK errors, callback URLs or credentials.
+  console.warn('quiz_login', { stage });
+}
+
 interface LoginTransaction {
   state: string;
   verifier: string;
@@ -110,15 +117,22 @@ export async function exchangeLogin(
   const exchange = (async () => {
     configure(transaction);
     let timeout: number | undefined;
+    let timedOut = false;
     try {
       const tokens = await Promise.race([
         VKID.Auth.exchangeCode(code, deviceId, transaction.verifier),
         new Promise<never>((_resolve, reject) => {
-          timeout = window.setTimeout(() => reject(new Error('VK login timed out')), 25000);
+          timeout = window.setTimeout(() => {
+            timedOut = true;
+            reject(new Error('VK login timed out'));
+          }, 25000);
         }),
       ]);
       if (!tokens.access_token) throw new Error('Missing VK login response');
       return tokens.access_token;
+    } catch (error) {
+      reportLoginFailure(timedOut ? 'timeout' : 'exchange');
+      throw error;
     } finally {
       window.clearTimeout(timeout);
     }
@@ -151,7 +165,10 @@ export function mountOneTap(
   widget
     .render({ container, showAlternativeLogin: true })
     .on(VKID.WidgetEvents.ERROR, () => {
-      if (!exchanging) fail();
+      if (!exchanging && active) {
+        reportLoginFailure('widget');
+        fail();
+      }
     })
     .on(
       VKID.OneTapInternalEvents.LOGIN_SUCCESS,
@@ -162,6 +179,7 @@ export function mountOneTap(
           !payload.device_id ||
           (payload.state && payload.state !== transaction.state)
         ) {
+          reportLoginFailure('state');
           fail();
           return;
         }

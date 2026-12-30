@@ -28,6 +28,11 @@ jobs:
         run: |
           export PATH="$(pg_config --bindir):$PATH"
           npm run test:db
+      - name: Test browser and Edge flows
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:ui
+          npm run test:edge
       - run: npm run build
         env:
           VITE_VK_APP_ID: ${{ vars.VITE_VK_APP_ID || '54995882' }}

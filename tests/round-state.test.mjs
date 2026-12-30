@@ -76,3 +76,34 @@ test('finished state normalizes an all-null next round while preserving a genuin
   assert.equal(response.body.round, null);
   assert.equal(response.body.review_round.id, questionId);
 });
+
+test('compact saves omit the sheet but never suppress a round transition', async (context) => {
+  let finished = false;
+  const saved = { id: questionId, deadline: 'deadline', revision: 3 };
+  mockDatabase(context, () =>
+    jsonResponse({
+      server_time: 'clock',
+      round: finished ? null : round,
+      completed: finished,
+      attempt: finished ? null : { ...saved, draft: { private: 'answer' } },
+      questions: finished ? [] : [{ id: questionId }],
+    }),
+  );
+  const submit = async () => {
+    const response = responseMock();
+    await handler(
+      request('round-play', 'POST', {
+        quiz_id: quizId,
+        visit_id: questionId,
+        operation: 'save',
+        round_id: questionId,
+        compact_save: true,
+      }),
+      response,
+    );
+    return response.body;
+  };
+  assert.deepEqual(await submit(), { server_time: 'clock', saved });
+  finished = true;
+  assert.equal((await submit()).completed, true);
+});

@@ -9,6 +9,7 @@ import type {
   QuizResults,
   QuizProgress,
   PersonalReview,
+  ReviewSummary,
   UserSession,
 } from '@/types';
 import { finishRoundBeforeLogout } from '@/features/rounds/roundExit';
@@ -142,7 +143,12 @@ export const api = createApi({
       query: () => '?action=my-progress',
       providesTags: ['Progress'],
     }),
+    getReviewSummary: builder.query<ReviewSummary, string>({
+      query: (quizId) => `?action=my-review&quizId=${encodeURIComponent(quizId)}&summary=1`,
+      providesTags: ['Answer', 'Progress'],
+    }),
     getMyReview: builder.query<PersonalReview, string>({
+      keepUnusedDataFor: 0,
       query: (quizId) => `?action=my-review&quizId=${encodeURIComponent(quizId)}`,
       providesTags: ['Answer', 'Progress'],
     }),
@@ -208,6 +214,7 @@ export const {
   useGetQuizzesQuery,
   useGetMyProgressQuery,
   useGetMyReviewQuery,
+  useGetReviewSummaryQuery,
   useGetRoundResultQuery,
   useSubmitAppealMutation,
   useGetAppealsQuery,

@@ -1,5 +1,7 @@
 import type { QuizResults } from '@/types';
-import styles from '@/App.module.scss';
+import { scoreNoun } from '@/lib/text';
+import common from '@/App.module.scss';
+import styles from './Results.module.scss';
 
 export function ResultGroups({ results }: { results: QuizResults }) {
   const ranks = new Map<number, number>();
@@ -10,9 +12,9 @@ export function ResultGroups({ results }: { results: QuizResults }) {
   return (
     <div className={styles.resultGroups}>
       <section className={styles.resultSection} aria-labelledby="ranked-title">
-        <div className={styles.sectionHeader}>
+        <div className={common.sectionHeader}>
           <h2 id="ranked-title">Итоговые результаты</h2>
-          <span className={styles.badge}>Участников: {results.ranked.length}</span>
+          <span className={common.badge}>Участников: {results.ranked.length}</span>
         </div>
         {!results.ranked.length ? (
           <p className={styles.emptyResults}>Проверенные результаты пока не опубликованы.</p>
@@ -37,7 +39,7 @@ export function ResultGroups({ results }: { results: QuizResults }) {
                     <h3>{result.name}</h3>
                     <div className={styles.resultScore}>
                       <strong>{result.score ?? result.correct_count}</strong>
-                      <small>баллы</small>
+                      <small>{scoreNoun(result.score ?? result.correct_count)}</small>
                     </div>
                   </li>
                 );
@@ -48,9 +50,9 @@ export function ResultGroups({ results }: { results: QuizResults }) {
       </section>
       {results.pending.length > 0 && (
         <section className={styles.resultSection} aria-labelledby="pending-title">
-          <div className={styles.sectionHeader}>
+          <div className={common.sectionHeader}>
             <h2 id="pending-title">На проверке</h2>
-            <span className={styles.badge}>{results.pending.length}</span>
+            <span className={common.badge}>{results.pending.length}</span>
           </div>
           <ul className={styles.waitingList}>
             {results.pending.map((result) => (
@@ -66,9 +68,9 @@ export function ResultGroups({ results }: { results: QuizResults }) {
       )}
       {results.playing.length > 0 && (
         <section className={styles.resultSection} aria-labelledby="playing-title">
-          <div className={styles.sectionHeader}>
+          <div className={common.sectionHeader}>
             <h2 id="playing-title">В игре</h2>
-            <span className={styles.badge}>{results.playing.length}</span>
+            <span className={common.badge}>{results.playing.length}</span>
           </div>
           <ul className={styles.waitingList}>
             {results.playing.map((result) => (

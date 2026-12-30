@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useGetAppealsQuery, useResolveAppealMutation } from '@/app/api';
-import { Feedback, Spinner, errorMessage } from '@/components/Feedback';
+import { Feedback, Spinner, errorMessage, isTemporaryFailure } from '@/components/Feedback';
 import styles from '@/App.module.scss';
 
 export function Appeals({ quizId }: { quizId: string }) {
@@ -12,12 +12,15 @@ export function Appeals({ quizId }: { quizId: string }) {
   const [resolve, resolution] = useResolveAppealMutation();
   const [notes, setNotes] = useState<Record<string, string>>({});
   if (appeals.isLoading) return <Feedback loading message="Проверяем обращения…" />;
-  if (appeals.error)
+  if (appeals.error && (!appeals.currentData?.length || !isTemporaryFailure(appeals.error)))
     return <Feedback error message={errorMessage(appeals.error)} retry={appeals.refetch} />;
   if (!appeals.currentData?.length) return null;
   return (
     <section className={styles.stack} aria-label="Обращения участников">
       <h2>Обращения · {appeals.currentData.length}</h2>
+      {appeals.error && (
+        <Feedback error message="Не удалось обновить обращения." retry={appeals.refetch} />
+      )}
       {resolution.error && <Feedback error message={errorMessage(resolution.error)} />}
       {appeals.currentData.map((appeal) => (
         <article key={appeal.id} className={styles.panel}>
@@ -51,7 +54,7 @@ export function Appeals({ quizId }: { quizId: string }) {
           <div className={styles.actions}>
             <button
               className={styles.primary}
-              disabled={resolution.isLoading || appeals.isFetching}
+              disabled={resolution.isLoading || appeals.isFetching || !!appeals.error}
               onClick={() => {
                 void resolve({ id: appeal.id, accept: true, note: notes[appeal.id] || '' })
                   .unwrap()
@@ -62,7 +65,7 @@ export function Appeals({ quizId }: { quizId: string }) {
             </button>
             <button
               className={styles.secondary}
-              disabled={resolution.isLoading || appeals.isFetching}
+              disabled={resolution.isLoading || appeals.isFetching || !!appeals.error}
               onClick={() => {
                 void resolve({ id: appeal.id, accept: false, note: notes[appeal.id] || '' })
                   .unwrap()

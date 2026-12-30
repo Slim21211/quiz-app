@@ -2,7 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useLoginMutation } from '@/app/api';
 import { Feedback, errorMessage } from '@/components/Feedback';
-import { callbackParameters, completeLogin, exchangeLogin, mountOneTap } from './vk';
+import {
+  callbackParameters,
+  completeLogin,
+  exchangeLogin,
+  mountOneTap,
+  reportLoginFailure,
+} from './vk';
 import styles from '@/App.module.scss';
 
 export function Login() {
@@ -26,7 +32,8 @@ export function Login() {
             const path = completeLogin(state);
             if (mounted) navigate(path, { replace: true });
           } catch (requestError) {
-            setError(errorMessage(requestError));
+            reportLoginFailure('session');
+            if (mounted) setError(errorMessage(requestError));
           }
         },
         () => setError('Не удалось войти через ВК. Попробуйте ещё раз.'),
@@ -36,6 +43,7 @@ export function Login() {
         unmount();
       };
     } catch {
+      reportLoginFailure('storage');
       setError('Для входа разрешите хранение данных сайта в браузере.');
     }
   }, [login, navigate, returnTo, attempt]);
@@ -77,12 +85,22 @@ export function VkCallback() {
       active.current = false;
     };
     history.replaceState(history.state, '', '/auth/vk');
-    if (!parameters || started.current) return deactivate;
+    if (started.current) return deactivate;
+    if (!parameters) {
+      started.current = true;
+      reportLoginFailure('callback');
+      return deactivate;
+    }
     started.current = true;
     void exchangeLogin(parameters.code, parameters.deviceId, parameters.state)
       .then(async (token) => {
         if (!active.current) return;
-        await login(token).unwrap();
+        try {
+          await login(token).unwrap();
+        } catch (requestError) {
+          reportLoginFailure('session');
+          throw requestError;
+        }
         const path = completeLogin(parameters.state);
         if (active.current) navigate(path, { replace: true });
       })

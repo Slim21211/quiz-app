@@ -16,7 +16,8 @@
     "test:edge": "QUIZ_EDGE_TEST=true playwright test",
     "supabase:check": "node scripts/deploy-supabase.mjs",
     "supabase:deploy": "node scripts/deploy-supabase.mjs --apply",
-    "test:db": "node scripts/test-database.mjs"
+    "test:db": "node scripts/test-database.mjs",
+    "test:load": "node scripts/test-database.mjs --load"
   },
   "dependencies": {
     "@reduxjs/toolkit": "^2.0.1",

@@ -91,6 +91,11 @@ export async function roundRoutes(action, request, response, database, checked, 
         }),
       ),
     );
+    // Older clients still expect a full state. Transitions always return the full state.
+    if (body.operation === 'save' && body.compact_save === true && state.attempt?.id) {
+      const { id, deadline, revision } = state.attempt;
+      return response.json({ saved: { id, deadline, revision }, server_time: state.server_time });
+    }
     const media =
       body.operation === 'save' || (body.operation === 'start' && body.media_prepared === true)
         ? []
@@ -227,6 +232,22 @@ export async function roundRoutes(action, request, response, database, checked, 
   throw new HttpError(404, 'Маршрут не найден.');
 }
 
+// Cache only signatures, after the caller has checked access and loaded ready assets.
+// Keep at least 30 minutes of the two-hour lifetime for playback and retries.
+const signatures = new Map();
+const signedLifetime = 7200;
+function cachedUrl(path) {
+  const cached = signatures.get(path);
+  if (cached && cached.until > Date.now()) return cached.url;
+  signatures.delete(path);
+  return null;
+}
+function rememberUrl(path, url) {
+  if (signatures.size >= 512) signatures.delete(signatures.keys().next().value);
+  signatures.set(path, { url, until: Date.now() + (signedLifetime - 1800) * 1000 });
+  return url;
+}
+
 export async function signMedia(database, checked, identifier) {
   const asset = checked(
     await database
@@ -236,10 +257,14 @@ export async function signMedia(database, checked, identifier) {
       .eq('ready', true)
       .single(),
   );
-  const signed = checked(
-    await database.storage.from('quiz-media').createSignedUrl(asset.object_path, 7200),
-  );
-  return { id: asset.id, url: signed.signedUrl, content_type: asset.content_type };
+  let url = cachedUrl(asset.object_path);
+  if (!url) {
+    const signed = checked(
+      await database.storage.from('quiz-media').createSignedUrl(asset.object_path, signedLifetime),
+    );
+    url = rememberUrl(asset.object_path, signed.signedUrl);
+  }
+  return { id: asset.id, url, content_type: asset.content_type };
 }
 
 export async function signMediaCollection(database, checked, identifiers) {
@@ -254,20 +279,23 @@ export async function signMediaCollection(database, checked, identifiers) {
   );
   if (assets.length !== unique.length)
     throw new HttpError(503, 'Не все файлы раунда готовы. Повторите загрузку.');
-  const signed = checked(
-    await database.storage.from('quiz-media').createSignedUrls(
-      assets.map((asset) => asset.object_path),
-      7200,
-    ),
-  );
-  const byPath = new Map(signed.map((item) => [item.path, item]));
+  const byPath = new Map(assets.map((asset) => [asset.object_path, cachedUrl(asset.object_path)]));
+  const missing = [...byPath.keys()].filter((path) => !byPath.get(path));
+  if (missing.length) {
+    const signed = checked(
+      await database.storage.from('quiz-media').createSignedUrls(missing, signedLifetime),
+    );
+    for (const item of signed) {
+      if (item.signedUrl && !item.error && byPath.has(item.path))
+        byPath.set(item.path, rememberUrl(item.path, item.signedUrl));
+    }
+  }
   return assets.map((asset) => {
-    const item = byPath.get(asset.object_path);
-    if (!item?.signedUrl || item.error)
-      throw new HttpError(503, 'Не удалось подготовить файлы раунда. Повторите загрузку.');
+    const url = byPath.get(asset.object_path);
+    if (!url) throw new HttpError(503, 'Не удалось подготовить файлы раунда. Повторите загрузку.');
     return {
       id: asset.id,
-      url: item.signedUrl,
+      url,
       content_type: asset.content_type,
       size_bytes: asset.size_bytes,
     };

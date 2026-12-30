@@ -16,7 +16,7 @@ import { useRoundSession } from './useRoundSession';
 import styles from './Rounds.module.scss';
 
 const letters = 'АБВГДЕЖЗИКЛ';
-function ActiveRound({ quizId }: { quizId: string }) {
+function ActiveRound({ quizId, slug }: { quizId: string; slug: string }) {
   const session = useRoundSession(quizId);
   const [questionIndex, setQuestionIndex] = useState(0);
   const [reviewing, setReviewing] = useState(false);
@@ -94,7 +94,7 @@ function ActiveRound({ quizId }: { quizId: string }) {
         <span className={styles.roundLabel}>Все раунды позади</span>
         <h1>Квиз завершён</h1>
         <p>Ответы сохранены. Разбор появится после проверки.</p>
-        <Link className={styles.nextButton} to="/results">
+        <Link className={styles.nextButton} to={`/quiz/${slug}/results`}>
           Результаты
         </Link>
       </section>
@@ -174,8 +174,7 @@ function ActiveRound({ quizId }: { quizId: string }) {
           <span>Осталось</span>
           <RoundClock
             key={state.attempt.id}
-            deadline={state.attempt.deadline}
-            serverTime={state.server_time}
+            deadline={session.localDeadline}
             onFinish={session.finish}
             locked={session.locked}
           />
@@ -280,16 +279,14 @@ function ActiveRound({ quizId }: { quizId: string }) {
 
 function RoundClock({
   deadline,
-  serverTime,
   onFinish,
   locked,
 }: {
-  deadline: string;
-  serverTime: string;
+  deadline: number;
   onFinish: () => Promise<void>;
   locked: boolean;
 }) {
-  const seconds = useTimer(deadline, serverTime);
+  const seconds = useTimer(deadline);
   useEffect(() => {
     if (seconds === 0 && !locked) void onFinish();
   }, [seconds, locked, onFinish]);
@@ -310,7 +307,7 @@ export function RoundPlay() {
   if (!quiz) return <Feedback message="Квиз недоступен." />;
   return (
     <UserGate>
-      <ActiveRound key={quiz.id} quizId={quiz.id} />
+      <ActiveRound key={quiz.id} quizId={quiz.id} slug={quiz.slug} />
     </UserGate>
   );
 }

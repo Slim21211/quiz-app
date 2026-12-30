@@ -47,9 +47,10 @@ test('Edge API uses the VK application session across reload and clears it on lo
     await route.fulfill({ headers, body: JSON.stringify(body) });
   });
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Выйти', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Профиль/ })).toBeVisible();
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Выйти', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Профиль/ })).toBeVisible();
+  await page.getByRole('button', { name: /Профиль/ }).click();
   await page.getByRole('button', { name: 'Выйти', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Войти', exact: true })).toBeVisible();
 });

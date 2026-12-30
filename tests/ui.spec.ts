@@ -62,6 +62,7 @@ interface MockOptions {
   completed?: boolean;
   endpoint?: string;
   delaySave?: boolean;
+  delayStart?: boolean;
   failedSaves?: number;
   manyQuestions?: boolean;
   published?: boolean;
@@ -287,6 +288,22 @@ async function mockApp(page: Page, options: MockOptions = {}) {
         return;
       }
       if (command.operation === 'start') started = true;
+      if (command.operation === 'save' && 'compact_save' in command && command.compact_save) {
+        draft = command.answers || {};
+        if (options.delaySave) await new Promise((resolve) => setTimeout(resolve, 700));
+        await route.fulfill({
+          headers,
+          json: {
+            server_time: new Date().toISOString(),
+            saved: {
+              id: 'attempt',
+              revision: command.revision,
+              deadline: new Date(Date.now() + 300000).toISOString(),
+            },
+          },
+        });
+        return;
+      }
       if (command.operation === 'save') draft = command.answers || {};
       if (command.operation === 'exit' || command.operation === 'submit') {
         finished = true;
@@ -334,8 +351,12 @@ async function mockApp(page: Page, options: MockOptions = {}) {
             : [],
       };
     }
-    if (action === 'round-play' && options.delaySave && request.postDataJSON().operation === 'save')
-      await new Promise((resolve) => setTimeout(resolve, 700));
+    if (
+      action === 'round-play' &&
+      options.delayStart &&
+      request.postDataJSON().operation === 'start'
+    )
+      await new Promise((resolve) => setTimeout(resolve, 1600));
     await route.fulfill({ headers, body: JSON.stringify(body) });
   });
   return commands;
@@ -1571,7 +1592,7 @@ test('responsive catalog, results and studio fit narrow phones through large des
   ]) {
     await page.goto(path);
     await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Выйти' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Профиль/ })).toBeVisible();
     const ready =
       path === '/'
         ? page.getByText('Ваш результат')
@@ -1593,6 +1614,20 @@ test('responsive catalog, results and studio fit narrow phones through large des
   }
 });
 
+async function expectCenteredDesktopNavigation(page: Page): Promise<void> {
+  const originalViewport = page.viewportSize();
+  const navigation = page.getByRole('navigation', { name: 'Главная навигация' });
+  for (const width of [961, 1114, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 800 });
+    const offset = await navigation.evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      return Math.abs((bounds.left + bounds.right - document.documentElement.clientWidth) / 2);
+    });
+    expect(offset, `navigation at ${width}px`).toBeLessThanOrEqual(1);
+  }
+  if (originalViewport) await page.setViewportSize(originalViewport);
+}
+
 test('guests never request progress or rankings including direct links', async ({ page }) => {
   await mockApp(page, { anonymous: true });
   const actions: string[] = [];
@@ -1602,6 +1637,7 @@ test('guests never request progress or rankings including direct links', async (
   });
   await page.goto('/');
   await expect(page.getByRole('link', { name: 'Начать игру' })).toBeVisible();
+  await expectCenteredDesktopNavigation(page);
   await page.getByRole('navigation').getByRole('link', { name: 'Результаты' }).click();
   await expect(page.getByRole('link', { name: 'Войти через ВК' })).toHaveAttribute(
     'href',
@@ -1720,6 +1756,7 @@ test('logout waits for the final round request after leaving the game', async ({
   await startRound(page);
   await page.getByRole('link', { name: 'В каталог', exact: true }).click();
   await expect.poll(() => exiting).toBe(true);
+  await page.getByRole('button', { name: /Профиль/ }).click();
   const logout = page.getByRole('button', { name: 'Выйти', exact: true });
   await logout.click();
   await expect(logout).toBeDisabled();
@@ -1754,6 +1791,97 @@ test('the VK profile shows the name and falls back to initials if a photo fails'
   const header = page.getByRole('banner');
   await expect(header.getByText(name)).toBeVisible();
   await expect(header.getByText('АА', { exact: true })).toBeVisible();
+  await expectCenteredDesktopNavigation(page);
+  await header.getByRole('button', { name: /Профиль/ }).click();
+  await expect(header.getByRole('link', { name: 'Управление' })).toHaveCount(0);
   await expect(header.getByRole('button', { name: 'Выйти' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
+test('slow start uses the earlier clock sample and completion keeps the selected quiz', async ({
+  page,
+}) => {
+  await mockApp(page, { delayStart: true });
+  await page.route('**/api/quiz?action=quizzes', (route) =>
+    route.fulfill({
+      json: [
+        { id: 'other', name: 'Другой квиз', slug: 'other', is_active: true, question_count: 1 },
+        { id: quizId, name: 'Выбранный квиз', slug: 'test', is_active: true, question_count: 2 },
+      ],
+    }),
+  );
+  await startRound(page);
+  const clock = await page.getByRole('timer').innerText();
+  expect(clock).toMatch(/^4:5[0-9]$/);
+  await openReview(page);
+  await page.getByRole('button', { name: 'Отправить ответы', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Отправить', exact: true }).click();
+  await page.getByRole('main').getByRole('link', { name: 'Результаты' }).click();
+  await expect(page).toHaveURL(/\/quiz\/test\/results$/);
+  await expect(page.getByRole('combobox')).toHaveValue('Выбранный квиз');
+});
+
+test('results keep the ranking during a network failure and fetch answers only on demand', async ({
+  page,
+}) => {
+  await mockApp(page, { completed: true, reviewed: true });
+  let requests = 0;
+  let offline = false;
+  page.on('request', (request) => {
+    const params = new URL(request.url()).searchParams;
+    if (params.get('action') === 'my-review' && !params.has('summary')) requests++;
+  });
+  await page.route('**/api/quiz?action=results&**', (route) =>
+    offline ? route.fulfill({ status: 503, json: {} }) : route.fallback(),
+  );
+  await page.goto('/results');
+  const ranking = page.getByRole('list', { name: 'Итоговые результаты' });
+  await expect(ranking).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Ваш результат' })).toBeVisible();
+  expect(requests).toBe(0);
+  offline = true;
+  await page.getByRole('button', { name: 'Обновить' }).click();
+  await expect(page.getByRole('alert')).toContainText('Показаны последние данные');
+  await expect(ranking).toBeVisible();
+  offline = false;
+  await page.getByRole('button', { name: 'Повторить' }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Посмотреть свои ответы' }).click();
+  await expect(page.getByText('Пояснение', { exact: true })).toBeVisible();
+  expect(requests).toBe(1);
+});
+
+test('profile navigation and catalog groups preserve progress and search', async ({ page }) => {
+  await mockApp(page, { admin: true, joined: true, published: true });
+  await page.route('**/api/quiz?action=quizzes', (route) =>
+    route.fulfill({
+      json: Array.from({ length: 6 }, (_, index) => ({
+        id: index === 0 ? quizId : String(index),
+        slug: 'game-' + index,
+        name: 'Викторина ' + index,
+        is_active: true,
+        round_count: 3,
+        question_count: 12,
+        duration_seconds: 900,
+      })),
+    }),
+  );
+  await page.goto('/');
+  const profile = page.getByRole('button', { name: /Профиль/ });
+  await expect(page.getByRole('heading', { name: 'В процессе' })).toBeVisible();
+  await expect(page.getByText('3 раунда · 12 вопросов · 15 мин', { exact: true })).toBeVisible();
+  await page.getByRole('searchbox').fill('Викторина 4');
+  await expect(page.getByRole('article')).toHaveCount(1);
+  await expect(page.getByRole('link', { name: 'Управление' })).toHaveCount(0);
+  await profile.click();
+  await expect(page.getByRole('link', { name: 'Управление' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(profile).toBeFocused();
+  await profile.click();
+  await page.getByRole('link', { name: 'Мои прохождения' }).click();
+  await expect(page.getByRole('article')).toHaveCount(1);
+  await expect(page.getByRole('link', { name: 'Продолжить' })).toBeVisible();
+  await profile.click();
+  await page.getByRole('link', { name: 'Управление' }).click();
+  await expect(page.getByRole('heading', { name: 'Студия квизов' })).toBeVisible();
 });

@@ -3,7 +3,7 @@ import type { QuizRound } from './types';
 import { useState } from 'react';
 import { useGetQuestionsQuery, useDeleteQuestionMutation } from '@/app/api';
 import { useRoundsQuery, useSaveRoundMutation, useDeleteRoundMutation } from './api';
-import { Feedback, Spinner, errorMessage } from '@/components/Feedback';
+import { Feedback, Spinner, errorMessage, isTemporaryFailure } from '@/components/Feedback';
 import { QuestionEditor } from './QuestionEditor';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import common from '@/App.module.scss';
@@ -126,23 +126,29 @@ export function RoundEditor({ quizId }: { quizId: string }) {
   const [deleteQuestion, deletingQuestion] = useDeleteQuestionMutation();
   const [deleteRound, deletingRound] = useDeleteRoundMutation();
   const removing = deletingQuestion.isLoading || deletingRound.isLoading;
-  const busy = removing || questions.isFetching || rounds.isFetching;
+  const refreshError = rounds.error || questions.error;
+  const busy = removing || questions.isFetching || rounds.isFetching || !!refreshError;
   const selected = rounds.data?.find((round) => round.id === selectedId) || rounds.data?.[0];
   if (rounds.isLoading || questions.isLoading)
     return <Feedback loading message="Загружаем раунды…" />;
-  if (rounds.error || questions.error)
-    return (
-      <Feedback
-        error
-        message={errorMessage(rounds.error || questions.error)}
-        retry={() => {
-          if (rounds.error) void rounds.refetch();
-          if (questions.error) void questions.refetch();
-        }}
-      />
-    );
+  const feedback = refreshError && (
+    <Feedback
+      error
+      message={errorMessage(rounds.error || questions.error)}
+      retry={() => {
+        if (rounds.error) void rounds.refetch();
+        if (questions.error) void questions.refetch();
+      }}
+    />
+  );
+  if (
+    (rounds.error && (!rounds.currentData || !isTemporaryFailure(rounds.error))) ||
+    (questions.error && (!questions.currentData || !isTemporaryFailure(questions.error)))
+  )
+    return feedback;
   return (
     <div className={styles.editor}>
+      {feedback}
       <ConfirmDialog
         open={confirmation !== null}
         title={confirmation?.kind === 'round' ? 'Удалить раунд?' : 'Удалить вопрос?'}

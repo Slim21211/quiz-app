@@ -9,7 +9,7 @@ import {
 } from '../server/security.js';
 import { normalizeAnswer, answerHint } from '../src/lib/answerComparison.ts';
 import { questionCountLabel } from '../src/lib/text.ts';
-import { remainingSeconds } from '../src/hooks/useTimer.ts';
+import { remainingSeconds, sampleClock } from '../src/hooks/useTimer.ts';
 
 const secret = 'test-only-session-secret-with-at-least-32-characters';
 process.env.SESSION_SECRET = secret;
@@ -70,4 +70,11 @@ test('question counts use Russian plural forms', () => {
   assert.equal(questionCountLabel(5), '5 вопросов');
   assert.equal(questionCountLabel(11), '11 вопросов');
   assert.equal(questionCountLabel(21), '21 вопрос');
+});
+
+test('the fastest clock sample accounts for a delayed start and ignores device clock skew', () => {
+  const sample = sampleClock(null, 100, 140, new Date(50120).toISOString());
+  const delayed = sampleClock(sample, 500, 2500, new Date(50500).toISOString());
+  assert.equal(remainingSeconds(65500 - delayed.offset, 2500), 13);
+  assert.equal(remainingSeconds(65500 - delayed.offset, 15600), 0);
 });

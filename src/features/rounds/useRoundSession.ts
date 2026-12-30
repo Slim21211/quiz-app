@@ -1,18 +1,10 @@
+import type { ClockSample } from '@/hooks/useTimer';
 import type { RoundCommand, RoundState, AnswerDraft } from './types';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { sampleClock } from '@/hooks/useTimer';
 import { useRoundTurnMutation } from './api';
-import { errorMessage } from '@/components/Feedback';
+import { errorMessage, isTemporaryFailure } from '@/components/Feedback';
 import { registerRoundExit, trackRoundCompletion } from './roundExit';
-
-function canRetry(error: unknown): boolean {
-  if (!error || typeof error !== 'object' || !('status' in error)) return false;
-  return (
-    error.status === 'FETCH_ERROR' ||
-    error.status === 'TIMEOUT_ERROR' ||
-    (typeof error.status === 'number' &&
-      (error.status >= 500 || error.status === 408 || error.status === 429))
-  );
-}
 
 export function useRoundSession(quizId: string) {
   const [visitId] = useState(() => crypto.randomUUID());
@@ -25,6 +17,8 @@ export function useRoundSession(quizId: string) {
     'idle' | 'pending' | 'saving' | 'saved' | 'retrying' | 'error'
   >('idle');
   const [saveError, setSaveError] = useState('');
+  const clock = useRef<ClockSample | null>(null);
+  const [localDeadline, setLocalDeadline] = useState(0);
   const savedRevision = useRef(0);
   const saveInFlight = useRef(false);
   const saveFailures = useRef(0);
@@ -73,7 +67,9 @@ export function useRoundSession(quizId: string) {
       if (operation !== 'save') setError('');
       setSaving(true);
       try {
-        let next = await turn({
+        const sent = performance.now();
+        const submittedDraft = current.draft;
+        const result = await turn({
           quiz_id: quizId,
           visit_id: visitId,
           operation,
@@ -82,15 +78,33 @@ export function useRoundSession(quizId: string) {
             operation === 'acknowledge'
               ? current.state?.review_round?.id
               : current.state?.round?.id,
-          answers: current.draft,
-          revision: current.revision,
+          ...(['save', 'submit', 'exit'].includes(operation)
+            ? { answers: submittedDraft, revision: sentRevision }
+            : {}),
         }).unwrap();
+        const received = performance.now();
+        const sample = sampleClock(clock.current, sent, received, result.server_time);
+        let next: RoundState;
+        if ('saved' in result) {
+          const previous = snapshot.current.state;
+          if (
+            !previous?.attempt ||
+            previous.attempt.id !== result.saved.id ||
+            snapshot.current.locked
+          )
+            return;
+          next = {
+            ...previous,
+            server_time: result.server_time,
+            attempt: { ...result.saved, draft: submittedDraft },
+          };
+        } else next = result;
         if (
           operation === 'start' &&
           next.attempt &&
           (interrupted.current || !active.current || document.visibilityState === 'hidden')
         ) {
-          next = await turn({
+          const closed = await turn({
             quiz_id: quizId,
             visit_id: visitId,
             operation: 'exit',
@@ -98,6 +112,8 @@ export function useRoundSession(quizId: string) {
             answers: next.attempt.draft,
             revision: next.attempt.revision,
           }).unwrap();
+          if ('saved' in closed) throw new Error('Invalid exit response');
+          next = closed;
         }
         if (
           requestNumber < requests.current.applied ||
@@ -105,6 +121,12 @@ export function useRoundSession(quizId: string) {
         )
           return;
         requests.current.applied = requestNumber;
+        clock.current = sample;
+        if (next.attempt) {
+          const deadline = Date.parse(next.attempt.deadline) - clock.current.offset;
+          const sameAttempt = snapshot.current.state?.attempt?.id === next.attempt.id;
+          setLocalDeadline((previous) => (sameAttempt ? Math.min(previous, deadline) : deadline));
+        }
         if (
           operation === 'save' &&
           next.attempt &&
@@ -146,7 +168,7 @@ export function useRoundSession(quizId: string) {
             !snapshot.current.locked &&
             snapshot.current.state?.attempt?.id === sentAttemptId
           ) {
-            if (canRetry(requestError)) {
+            if (isTemporaryFailure(requestError)) {
               setSaveStatus('retrying');
               saveFailures.current += 1;
               retryTimer.current = window.setTimeout(
@@ -208,11 +230,15 @@ export function useRoundSession(quizId: string) {
       snapshot.current.revision <= savedRevision.current
     )
       return;
-    const timeout = window.setTimeout(() => {
-      queue.current = queue.current.then(() => command('save'));
-    }, 500);
+    const remaining = localDeadline - performance.now();
+    const timeout = window.setTimeout(
+      () => {
+        queue.current = queue.current.then(() => command('save'));
+      },
+      remaining < 3000 ? 80 : 500,
+    );
     return () => window.clearTimeout(timeout);
-  }, [draft, state?.attempt?.id, command]);
+  }, [draft, state?.attempt?.id, command, localDeadline]);
   useEffect(() => {
     active.current = true;
     const exit = async () => {
@@ -261,6 +287,7 @@ export function useRoundSession(quizId: string) {
   }
   return {
     visitId,
+    localDeadline,
     state,
     draft,
     error,

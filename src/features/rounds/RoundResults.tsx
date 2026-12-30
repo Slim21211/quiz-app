@@ -1,5 +1,5 @@
 import { useGetRoundResultQuery } from '@/app/api';
-import { Feedback, errorMessage } from '@/components/Feedback';
+import { Feedback, errorMessage, isTemporaryFailure } from '@/components/Feedback';
 import { AnswerReviewCard } from '@/features/results/AnswerReviewCard';
 import styles from './Rounds.module.scss';
 
@@ -20,7 +20,7 @@ export function RoundResults({
     { quizId, roundId },
     { pollingInterval: 15000, skipPollingIfUnfocused: true, refetchOnMountOrArgChange: true },
   );
-  if (review.error)
+  if (review.error && (!review.currentData || !isTemporaryFailure(review.error)))
     return <Feedback error message={errorMessage(review.error)} retry={review.refetch} />;
   const result = review.currentData;
   if (!result) return <Feedback loading message="Проверяем ответы раунда…" />;
@@ -41,6 +41,9 @@ export function RoundResults({
         <span className={styles.roundLabel}>Раунд {result.round.order_number} завершён</span>
         <h1>{result.round.name}: разбор</h1>
       </div>
+      {review.error && (
+        <Feedback error message="Не удалось обновить разбор." retry={review.refetch} />
+      )}
       <div className={styles.scoreSummary}>
         <div>
           <span>За раунд</span>

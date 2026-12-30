@@ -98,12 +98,6 @@ function Layout() {
               >
                 Результаты
               </NavLink>
-              <NavLink
-                to="/admin"
-                className={({ isActive }) => (isActive ? styles.activeNav : undefined)}
-              >
-                Управление
-              </NavLink>
             </nav>
           )}
           {!playingQuiz &&
@@ -114,7 +108,7 @@ function Layout() {
                 <Spinner />
               </span>
             ) : data?.user ? (
-              <Account user={data.user} busy={isLoading} onLogout={signOut} />
+              <Account key={pathname} user={data.user} busy={isLoading} onLogout={signOut} />
             ) : (
               <Link
                 className={styles.textButton}
@@ -182,6 +176,14 @@ function App() {
         <Routes>
           <Route element={<Layout />}>
             <Route index element={<QuizSelect />} />
+            <Route
+              path="my"
+              element={
+                <UserGate>
+                  <QuizSelect personal />
+                </UserGate>
+              }
+            />
             <Route path="login" element={<Login />} />
             <Route path="auth/vk" element={<VkCallback />} />
             <Route path="select" element={<Navigate to="/" replace />} />

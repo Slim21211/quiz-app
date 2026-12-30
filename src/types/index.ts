@@ -11,6 +11,8 @@ export interface Quiz {
   is_active: boolean;
   created_at: string;
   question_count: number;
+  round_count?: number;
+  duration_seconds?: number;
   participant_count?: number;
   can_reset_test_attempt?: boolean;
 }
@@ -75,6 +77,7 @@ export interface QuizResults {
 }
 
 export interface QuizProgress {
+  finished_rounds?: number;
   score?: number;
   quiz_id: string;
   correct_count: number | null;
@@ -96,6 +99,10 @@ export interface PersonalAnswer {
     'id' | 'question_text' | 'correct_answer' | 'order_number' | 'explanation'
   > & { options?: string[]; media?: MediaAsset; answer_media?: MediaAsset };
 }
+
+export type ReviewSummary =
+  | { status: 'not_started' | 'in_progress' | 'pending' }
+  | { status: 'ready'; score?: number; correct_count: number; total_count: number };
 
 export type PersonalReview =
   | { status: 'not_started' | 'in_progress' | 'pending' }

@@ -6,7 +6,7 @@ import {
   useGetParticipantsWithAnswersQuery,
   useCheckAnswerMutation,
 } from '@/app/api';
-import { Feedback, Spinner, errorMessage } from '@/components/Feedback';
+import { Feedback, Spinner, errorMessage, isTemporaryFailure } from '@/components/Feedback';
 import { QuizPicker } from '@/components/QuizPicker';
 import { MediaPreview } from '@/features/rounds/MediaPreview';
 import { answerHint } from '@/lib/answerComparison';
@@ -30,6 +30,9 @@ export function CheckResults() {
     refetch,
   } = useGetParticipantsWithAnswersQuery(quizId, { skip: !quizId });
   const [checkAnswer, checking] = useCheckAnswerMutation();
+  const staleQuizzes = quizzes.length > 0 && isTemporaryFailure(quizzesError);
+  const staleParticipants = participants.length > 0 && isTemporaryFailure(error);
+  const checkingDisabled = isFetching || checking.isLoading || staleParticipants;
   const participant = participants.find((item) => item.id === participantId);
   const answers =
     participant?.answers.filter((answer) => !onlyPending || answer.is_correct === null) || [];
@@ -46,9 +49,12 @@ export function CheckResults() {
         <h1>Проверка ответов</h1>
         <p>Учитывайте синонимы, опечатки и смысл ответа. Любую оценку можно изменить.</p>
       </div>
+      {staleQuizzes && (
+        <Feedback error message="Не удалось обновить список квизов." retry={refetchQuizzes} />
+      )}
       {loadingQuizzes ? (
         <Feedback loading message="Загружаем квизы…" />
-      ) : quizzesError ? (
+      ) : quizzesError && !staleQuizzes ? (
         <Feedback error message={errorMessage(quizzesError)} retry={refetchQuizzes} />
       ) : !quizzes.length ? (
         <Feedback message="Сначала создайте квиз." />
@@ -67,11 +73,14 @@ export function CheckResults() {
           </div>
           <Appeals key={quizId} quizId={quizId} />
           {checking.error && <Feedback error message={errorMessage(checking.error)} />}
-          {error ? (
+          {staleParticipants && (
+            <Feedback error message="Не удалось обновить ответы." retry={refetch} />
+          )}
+          {error && !staleParticipants ? (
             <Feedback error message={errorMessage(error)} retry={refetch} />
           ) : (
             !participant &&
-            (isFetching ? (
+            (isFetching && !participants.length ? (
               <Feedback loading message="Загружаем участников…" />
             ) : !participants.length ? (
               <Feedback message="В этом квизе пока нет участников." />
@@ -96,7 +105,7 @@ export function CheckResults() {
               </div>
             ))
           )}
-          {participant && !error && (
+          {participant && (!error || staleParticipants) && (
             <>
               <div className={styles.sectionHeader}>
                 <div>
@@ -164,7 +173,7 @@ export function CheckResults() {
                       <div className={styles.actions}>
                         <button
                           className={styles.primary}
-                          disabled={isFetching || checking.isLoading || answer.is_correct === true}
+                          disabled={checkingDisabled || answer.is_correct === true}
                           onClick={() => {
                             void handleCheck(answer.id, true);
                           }}
@@ -173,7 +182,7 @@ export function CheckResults() {
                         </button>
                         <button
                           className={styles.secondary}
-                          disabled={isFetching || checking.isLoading || answer.is_correct === false}
+                          disabled={checkingDisabled || answer.is_correct === false}
                           onClick={() => {
                             void handleCheck(answer.id, false);
                           }}
@@ -183,7 +192,7 @@ export function CheckResults() {
                         {answer.is_correct !== null && (
                           <button
                             className={styles.textButton}
-                            disabled={isFetching || checking.isLoading}
+                            disabled={checkingDisabled}
                             onClick={() => {
                               void handleCheck(answer.id, null);
                             }}

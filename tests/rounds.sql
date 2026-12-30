@@ -43,10 +43,22 @@ BEGIN
   state := public.round_turn(user_id_value,quiz_id_value,second_visit,'submit',second_round,jsonb_build_object(second_question::TEXT,jsonb_build_object('text','Manual response','stake',2)),1);
   IF (state->>'completed')::BOOLEAN IS DISTINCT FROM true THEN RAISE EXCEPTION 'Quiz not finished'; END IF;
   IF NOT EXISTS(SELECT 1 FROM public.answers WHERE participant_id = participant_id_value AND question_id = second_question AND is_correct IS NULL) THEN RAISE EXCEPTION 'Manual response auto-graded'; END IF;
+  state := public.player_progress(user_id_value,quiz_id_value)->0;
+  IF (state->>'finished_rounds')::int IS DISTINCT FROM 2 OR state ? 'score' OR state->>'correct_count' IS NOT NULL
+    OR state->>'pending_count' IS DISTINCT FROM '1' THEN RAISE EXCEPTION 'Invalid pending summary'; END IF;
+  IF public.player_progress(other_user) IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'Unexpected progress'; END IF;
   UPDATE public.answers SET is_correct = true WHERE participant_id = participant_id_value AND question_id = second_question;
   IF (SELECT points_awarded FROM public.answers WHERE participant_id = participant_id_value AND question_id = second_question) <> 4 THEN RAISE EXCEPTION 'Bonus stake not counted'; END IF;
   UPDATE public.answers SET is_correct = false WHERE participant_id = participant_id_value AND question_id = second_question;
   IF (SELECT points_awarded FROM public.answers WHERE participant_id = participant_id_value AND question_id = second_question) <> -2 THEN RAISE EXCEPTION 'Penalty not counted'; END IF;
+  state := public.quiz_standings(quiz_id_value, false);
+  IF state#>>'{participants,0,score}' IS DISTINCT FROM '-1' OR state->>'total_count' IS DISTINCT FROM '2'
+    OR state::text LIKE '%answer_text%' OR state::text LIKE '%user_id%' THEN RAISE EXCEPTION 'Invalid standings'; END IF;
+  IF public.player_progress(user_id_value)#>>'{0,score}' IS DISTINCT FROM '-1' THEN RAISE EXCEPTION 'Invalid total'; END IF;
+  UPDATE public.quizzes SET is_active = false WHERE id = quiz_id_value;
+  IF public.quiz_standings(quiz_id_value,false) IS NOT NULL OR public.quiz_standings(quiz_id_value,true) IS NULL
+    OR public.player_progress(user_id_value) <> '[]'::jsonb THEN RAISE EXCEPTION 'Invalid hidden quiz access'; END IF;
+  UPDATE public.quizzes SET is_active = true WHERE id = quiz_id_value;
   state := public.round_turn(user_id_value,quiz_id_value,second_visit,'submit',second_round,'{}',99);
   IF (SELECT answer_text FROM public.answers WHERE participant_id = participant_id_value AND question_id = second_question) <> 'Manual response' THEN RAISE EXCEPTION 'Submitted answer changed'; END IF;
   state := public.round_turn(other_user,quiz_id_value,visit,'enter');
@@ -78,7 +90,7 @@ BEGIN
     END LOOP;
     FOR routine_id IN SELECT oid FROM pg_proc WHERE pronamespace = 'public'::regnamespace
       AND proname IN ('round_turn','quiz_turn','create_round_quiz','personal_round_review',
-        'submit_answer_appeal','resolve_answer_appeal','consume_rate_limit') LOOP
+        'submit_answer_appeal','resolve_answer_appeal','consume_rate_limit','player_progress','quiz_standings') LOOP
       IF has_function_privilege(client_role, routine_id, 'EXECUTE') THEN
         RAISE EXCEPTION 'Unexpected client access to %', routine_id::regprocedure;
       END IF;

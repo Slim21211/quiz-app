@@ -1,3 +1,5 @@
+@use './features/rounds/viewport';
+
 .app {
   min-height: 100dvh;
   display: flex;
@@ -16,7 +18,7 @@
   margin: 0 auto;
   padding: 8px 32px;
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 32px;
   > .textButton {
@@ -26,48 +28,6 @@
 }
 .account {
   justify-self: end;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  max-width: 100%;
-  button {
-    flex-shrink: 0;
-    min-width: 40px;
-    gap: 8px;
-  }
-}
-.identity {
-  display: grid;
-  min-width: 0;
-  margin-right: 8px;
-  font-size: 14px;
-  line-height: 1.4;
-  strong,
-  small {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-  strong {
-    font-weight: 600;
-  }
-  small {
-    font-size: 12px;
-  }
-}
-.avatar {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 32px;
-  height: 32px;
-  color: var(--accent);
-  background: var(--surface-hover);
-  border-radius: 50%;
-  font-size: 12px;
-  font-weight: 600;
-  object-fit: cover;
 }
 .brand {
   display: inline-flex;
@@ -126,7 +86,12 @@
   --accent-text: #1c1937;
   background: var(--bg);
   color: var(--text);
-  font-size: 15px;
+  --title-size: clamp(24px, 3vw, 32px);
+  --heading-size: 19px;
+  --body-size: 15px;
+  --caption-size: 14px;
+  font-size: var(--body-size);
+  font-variant-numeric: tabular-nums;
   .brand {
     font-size: 20px;
     font-weight: 650;
@@ -137,8 +102,7 @@
     width: 28px;
     height: 28px;
   }
-  .brand,
-  .account {
+  .brand {
     min-height: 44px;
   }
   input,
@@ -154,13 +118,13 @@
     margin: 20px 0;
   }
   h1 {
-    font-size: clamp(24px, 3vw, 32px);
-    font-weight: 620;
+    font-size: var(--title-size);
+    font-weight: 650;
     letter-spacing: -0.03em;
   }
   h2 {
     font-weight: 600;
-    font-size: 19px;
+    font-size: var(--heading-size);
   }
   h3 {
     font-size: 17px;
@@ -275,9 +239,6 @@
   margin-top: 12px;
   min-width: 0;
 }
-.catalogTitle {
-  margin-bottom: 24px;
-}
 .sectionHeader {
   display: flex;
   align-items: center;
@@ -293,44 +254,6 @@
   color: var(--muted);
   font-size: 13px;
   white-space: nowrap;
-}
-.quizGrid {
-  display: grid;
-  border-top: 1px solid var(--line);
-}
-.quizCard {
-  display: grid;
-  align-items: center;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: 24px;
-  padding: 24px 0;
-  h2 {
-    overflow-wrap: anywhere;
-  }
-  & + & {
-    border-top: 1px solid var(--line);
-  }
-}
-.cardSummary {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 0;
-  > span + span::before {
-    content: '·';
-    margin: 0 8px;
-  }
-  margin-top: 8px;
-  color: var(--muted);
-  font-size: 14px;
-  strong {
-    color: var(--text);
-  }
-}
-.cardActions {
-  display: flex;
-  gap: 24px;
-  align-items: center;
 }
 .primary,
 .secondary,
@@ -614,126 +537,10 @@
     white-space: pre-wrap;
   }
 }
-.personalReview {
-  margin-bottom: 24px;
-  padding: 24px 0;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-  h2 {
-    margin: 0 0 8px;
-  }
-  summary {
-    width: fit-content;
-    cursor: pointer;
-    color: var(--accent);
-    padding: 8px 0;
-  }
-  details[open] > summary {
-    margin-bottom: 16px;
-  }
-}
 .hint {
   font-size: 13px;
   color: var(--accent);
   margin-bottom: 24px;
-}
-.resultsToolbar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 16px;
-  align-items: end;
-  margin-bottom: 24px;
-  max-width: 720px;
-}
-.resultGroups {
-  display: grid;
-  gap: 24px;
-  margin-bottom: 24px;
-}
-.resultSection {
-  min-width: 0;
-  .sectionHeader {
-    margin-bottom: 16px;
-  }
-  h2 {
-    font-size: 20px;
-  }
-}
-.leaderboardHeader,
-.resultRow {
-  display: grid;
-  grid-template-columns: 48px minmax(0, 1fr) 120px;
-  gap: 24px;
-  align-items: center;
-}
-.leaderboardHeader {
-  padding: 8px 0 12px;
-  color: var(--muted);
-  font-size: 12px;
-  > :last-child {
-    text-align: right;
-  }
-}
-.leaderboard {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.resultRow {
-  padding: 12px 0;
-  border-top: 1px solid var(--line);
-  h3 {
-    font-size: 16px;
-    font-weight: 500;
-    overflow-wrap: anywhere;
-    min-width: 0;
-  }
-}
-.resultScore {
-  text-align: right;
-  strong {
-    color: var(--accent);
-    font-size: 24px;
-    font-weight: 600;
-  }
-  strong span {
-    color: var(--muted);
-    font-size: 16px;
-    font-weight: 400;
-  }
-  small {
-    display: none;
-  }
-}
-.waitingList {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  li {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    border-top: 1px solid var(--line);
-    padding: 16px 0;
-  }
-  strong {
-    font-size: 14px;
-    font-weight: 500;
-    overflow-wrap: anywhere;
-  }
-  span {
-    color: var(--muted);
-    font-size: 13px;
-    flex-shrink: 0;
-  }
-}
-.emptyResults {
-  color: var(--muted);
-  font-size: 14px;
-  line-height: 1.6;
-  padding: 16px 0 0;
-  border-top: 1px solid var(--line);
 }
 .picker {
   position: relative;
@@ -803,113 +610,9 @@
   color: var(--muted);
   font-weight: 400;
 }
-.introActions {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 12px;
-}
-.rank,
-.topRank {
-  display: inline-grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  font-family: 'SFMono-Regular', Consolas, monospace;
-}
-.topRank {
-  background: var(--accent);
-  color: var(--accent-text);
-  border-radius: 6px;
-}
-.playCard {
-  max-width: 800px;
-  margin: auto;
-  padding: 40px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  > .muted {
-    margin-top: 24px;
-  }
-}
-.timer,
-.timerWarning {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 8px;
-  font:
-    32px 'SFMono-Regular',
-    Consolas,
-    monospace;
-  color: var(--accent);
-  font-variant-numeric: tabular-nums;
-  small {
-    font-size: 12px;
-  }
-}
-.timerWarning {
-  color: var(--danger);
-}
-.progress {
-  width: 100%;
-  height: 4px;
-  display: block;
-  accent-color: var(--accent);
-  border: 0;
-  background: var(--line);
-  border-radius: 2px;
-  &::-webkit-progress-bar {
-    background: var(--line);
-  }
-  &::-webkit-progress-value {
-    background: var(--accent);
-  }
-  &::-moz-progress-bar {
-    background: var(--accent);
-  }
-}
-.questionTitle {
-  font-size: clamp(22px, 3vw, 30px);
-  margin: 32px 0;
-  line-height: 1.5;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.completion {
-  max-width: 720px;
-  margin: auto;
-  padding: 48px;
-  .actions {
-    margin-top: 32px;
-  }
-}
-.completionScore {
-  margin: 32px 0;
-  font:
-    72px 'SFMono-Regular',
-    Consolas,
-    monospace;
-  color: var(--accent);
-  span {
-    color: var(--muted);
-    font-size: 32px;
-  }
-}
 @media (min-width: 761px) {
   .app:not(.playViewport) .answerPair {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .resultGroups:has(> :nth-child(2)) {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-    gap: 16px;
-    align-items: start;
-    > :first-child {
-      grid-row: span 2;
-    }
-  }
-  .waitingList li {
-    flex-wrap: wrap;
-    gap: 4px 12px;
   }
 }
 @media (max-width: 960px) {
@@ -924,50 +627,13 @@
   .nav {
     grid-column: 1 / -1;
     grid-row: 2;
-    justify-content: space-between;
     margin-block: 0 -8px;
-    font-size: 14px;
-    gap: 12px;
+    gap: 24px;
   }
 }
 @media (max-width: 760px) {
-  .account {
-    gap: 6px;
-    button > span:not(.spinner) {
-      display: none;
-    }
-  }
-  .identity {
-    margin: 0;
-    font-size: 13px;
-  }
-  .identity small {
-    font-size: 11px;
-  }
-  .app:not(.playViewport) {
-    .resultRow h3 {
-      font-size: 15px;
-    }
-  }
-  .quizCard {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-    padding: 20px 0;
-  }
-  .cardActions {
-    grid-column: 1 / -1;
-    flex-wrap: wrap;
-    gap: 8px 24px;
-  }
-  .cardSummary {
-    font-size: 13px;
-  }
   .main {
     padding: 24px 20px 48px;
-  }
-  .playCard,
-  .completion {
-    padding: 24px;
   }
   .participantRow {
     align-items: start;
@@ -978,34 +644,6 @@
   }
   .actions {
     gap: 12px;
-  }
-  .resultsToolbar {
-    gap: 8px;
-  }
-  .leaderboardHeader {
-    display: none;
-  }
-  .resultRow {
-    grid-template-columns: 32px minmax(0, 1fr) auto;
-    gap: 12px;
-    padding: 12px 0;
-  }
-  .resultScore {
-    strong {
-      font-size: 20px;
-    }
-    strong span {
-      font-size: 14px;
-    }
-    small {
-      display: block;
-      font-size: 11px;
-    }
-  }
-  .waitingList li {
-    flex-wrap: wrap;
-    gap: 4px 12px;
-    padding: 12px 0;
   }
 }
 @media (max-width: 380px) {
@@ -1028,73 +666,7 @@
     }
   }
 }
-
-.playViewport {
-  container: play / size;
-  position: fixed;
-  inset: 0 0 auto;
-  height: 100dvh;
-  min-height: 0;
-  overflow: hidden;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  .header {
-    position: relative;
-  }
-  .headerInner {
-    width: min(1320px, 100%);
-    display: flex;
-    justify-content: space-between;
-    padding: 10px 24px;
-    gap: 16px;
-  }
-  .brand {
-    font-size: 17px;
-    gap: 8px;
-  }
-  .brandMark {
-    width: 26px;
-    height: 26px;
-  }
-  .main {
-    width: min(1320px, 100%);
-    min-height: 0;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    padding: 16px 24px max(12px, env(safe-area-inset-bottom));
-  }
-}
-.playCatalog {
-  font-size: 13px;
-  color: var(--muted);
-  padding: 8px 0 8px 16px;
-}
-@media (max-width: 760px) {
-  .playViewport {
-    .headerInner {
-      padding: 6px 16px;
-    }
-    .main {
-      padding: 12px 16px max(8px, env(safe-area-inset-bottom));
-    }
-    .brand {
-      font-size: 15px;
-    }
-    .brandMark {
-      width: 24px;
-      height: 24px;
-    }
-  }
-}
-@container play (max-height: 430px) {
-  .playViewport .header {
-    display: none;
-  }
-  .playViewport .main {
-    padding-block: 4px;
-  }
-}
+@include viewport.layout;
 
 .verdictBadge {
   display: inline-flex;
